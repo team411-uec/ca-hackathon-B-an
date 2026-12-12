@@ -1,0 +1,11 @@
+-- migrate:up
+CREATE TABLE areas(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    image TEXT NOT NULL,
+    name TEXT NOT NULL,
+    created_at TEXT DEFAULT (datetime('now', 'localtime'))
+);
+
+-- migrate:down
+DROP TABLE areas;
+
