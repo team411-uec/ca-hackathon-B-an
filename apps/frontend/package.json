@@ -16,7 +16,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@yamada-ui/react": "^2.3.5",
     "react": "^19.3.1",
+    "react-call": "^2.0.2",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
