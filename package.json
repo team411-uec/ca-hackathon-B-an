@@ -1,0 +1,27 @@
+{
+  "name": "ca-hackathon-B-an",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "front": "pnpm --dir apps/frontend",
+    "back": "pnpm --dir apps/backend",
+    "check": "pnpm -r run check",
+    "check:fix": "pnpm -r run check:fix",
+    "lint": "pnpm -r run lint",
+    "lint:fix": "pnpm -r run lint:fix",
+    "format": "pnpm -r run format",
+    "format:fix": "pnpm -r run format:fix"
+  },
+  "devDependencies": {
+    "oxfmt": "^0.82.0",
+    "oxlint": "^1.97.0"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "^12.29.0",
+      "onFail": "download"
+    }
+  }
+}
