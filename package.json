@@ -11,7 +11,10 @@
     "lint": "pnpm -r run lint",
     "lint:fix": "pnpm -r run lint:fix",
     "format": "pnpm -r run format",
-    "format:fix": "pnpm -r run format:fix"
+    "format:fix": "pnpm -r run format:fix",
+    "typecheck": "pnpm -r run typecheck",
+    "build": "pnpm -r run build",
+    "test": "pnpm -r run test"
   },
   "devDependencies": {
     "oxfmt": "^0.82.0",

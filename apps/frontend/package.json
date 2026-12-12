@@ -12,7 +12,8 @@
     "lint": "oxlint --no-error-on-unmatched-pattern .",
     "lint:fix": "oxlint --fix --no-error-on-unmatched-pattern .",
     "format": "oxfmt --check .",
-    "format:fix": "oxfmt --write ."
+    "format:fix": "oxfmt --write .",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "react": "^19.3.1",
