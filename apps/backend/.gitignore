@@ -11,10 +11,6 @@
 # deps
 node_modules/
 
-# env
-.env
-.env.production
-
 # logs
 logs/
 *.log
@@ -26,3 +22,5 @@ lerna-debug.log*
 
 # misc
 .DS_Store
+
+app.sqlite3
