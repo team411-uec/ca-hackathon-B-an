@@ -7,16 +7,16 @@ import { idParamValidator } from "../utils.js";
 const locationDetailBodyValidator = zValidator(
   "json",
   z.object({
-    x: z.number(),
-    y: z.number(),
+    x: z.number().min(0).max(1),
+    y: z.number().min(0).max(1),
     areaId: z.int().positive(),
   }),
 );
 
 const exampleLocationDetail = {
   id: 1,
-  x: 1,
-  y: 2,
+  x: 0.1,
+  y: 0.2,
   area: {
     id: 1,
     name: "example area",
