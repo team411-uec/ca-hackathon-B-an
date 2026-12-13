@@ -1,0 +1,27 @@
+POST /auth/signup
+POST /auth/signin
+
+// 何が必要かわからんので後でやる
+// GET /me
+// POST /me
+
+GET /lost-items
+POST /lost-items
+PUT /lost-items/:id
+POST /lost-items/:id/found-locations
+
+// 画像upload後にIDを渡してから叩く
+GET /lost-items/suggest-name/:imageId
+
+GET /location-details/:id
+POST /location-details
+PUT /location-details/:id
+
+GET /areas
+GET /areas/:id
+POST /areas
+PUT /areas/:id
+
+GET /images/:id
+// リクエストボディに画像のバイナリを直接送る
+POST /images

@@ -237,6 +237,9 @@ importers:
       '@yamada-ui/react':
         specifier: ^2.3.5
         version: 2.3.5(@emotion/react@11.14.0(@types/react@19.3.3)(react@19.3.1))(@emotion/styled@11.14.1(@emotion/react@11.14.0(@types/react@19.3.3)(react@19.3.1))(@types/react@19.3.3)(react@19.3.1))(@types/react@19.3.3)(motion@15.0.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react-is@16.13.1)(react@19.3.1)(redux@5.0.1)
+      hono:
+        specifier: ^5.0.1
+        version: 5.0.1
       react:
         specifier: ^19.3.1
         version: 19.3.1
