@@ -3,6 +3,7 @@ import { z } from "zod";
 import { zValidator } from "@hono/zod-validator";
 import { notImplemented } from "../error.js";
 import { idParamValidator } from "../utils.js";
+import { locationDetailBodyValidator } from "./locationDetails.js";
 
 const lostItemBodyValidator = zValidator(
   "json",
@@ -10,15 +11,6 @@ const lostItemBodyValidator = zValidator(
     name: z.string().trim().min(1).max(100),
     imageId: z.string().trim().min(1),
     correctLocationDetailId: z.int().positive(),
-  }),
-);
-
-const foundLocationBodyValidator = zValidator(
-  "json",
-  z.object({
-    x: z.number().min(0).max(1),
-    y: z.number().min(0).max(1),
-    areaId: z.int().positive(),
   }),
 );
 
@@ -62,7 +54,7 @@ export const lostItemsRoute = new Hono()
   .put("/:id", idParamValidator, lostItemBodyValidator, async (c) => {
     return notImplemented(c.json(exampleLostItem, 200));
   })
-  .post("/:id/found-locations", idParamValidator, foundLocationBodyValidator, async (c) => {
+  .post("/:id/found-locations", idParamValidator, locationDetailBodyValidator, async (c) => {
     return notImplemented(c.json(exampleLostItem, 200));
   })
   .get("/suggest-name/:imageId", imageIdParamValidator, async (c) => {
