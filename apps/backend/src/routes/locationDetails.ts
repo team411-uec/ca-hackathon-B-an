@@ -4,7 +4,7 @@ import { zValidator } from "@hono/zod-validator";
 import { notImplemented } from "../error.js";
 import { idParamValidator } from "../utils.js";
 
-const locationDetailBodyValidator = zValidator(
+export const locationDetailBodyValidator = zValidator(
   "json",
   z.object({
     x: z.number().min(0).max(1),

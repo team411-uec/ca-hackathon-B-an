@@ -16,7 +16,6 @@ const exampleArea = {
   id: 1,
   name: "example area",
   image: { id: "example_image_id", url: "/api/images/example_image_id" },
-  userId: 2,
 };
 
 export const areasRoute = new Hono()
