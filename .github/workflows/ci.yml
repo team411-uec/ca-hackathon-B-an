@@ -27,4 +27,7 @@ jobs:
           runtime: node@26
           cache: true
           require-lockfile: true
+      - name: Initialize database
+        if: matrix.script == 'test'
+        run: pnpm --filter backend migrate:up
       - run: pnpm run ${{ matrix.script }}
