@@ -1,0 +1,23 @@
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import sql, { type Sql } from "sql-template-tag";
+import { loadEnvFile } from "node:process";
+
+loadEnvFile();
+
+if (!process.env.DATABASE_PATH)
+  throw new Error("DATABASE_PATH is not set in the environment variables.");
+const db = new DatabaseSync(`file:${process.env.DATABASE_PATH}?mode=rw`);
+
+export function query(statement: Sql) {
+  return db.prepare(statement.sql).all(...(statement.values as SQLInputValue[]));
+}
+
+export { sql };
+
+/**
+ * 使い方の例
+ * import { sql, query } from "./db.js";
+ * const result = query(sql`SELECT * FROM users WHERE id = ${userId}`);
+ * console.log(result);
+ * // [{ id: 1, name: "Alice", password_hash: "...", created_at: "2026-01-01T00:00:00.000Z" }]
+ */
