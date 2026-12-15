@@ -38,6 +38,13 @@ const createSession = (c: Context, userId: number) => {
   });
 };
 
+export const deleteExpiredSessions = () => {
+  query(
+    sql` DELETE FROM sessions 
+    WHERE expires_at <= ${new Date().toISOString()}`,
+  );
+};
+
 export const authRoute = new Hono()
   .post("/signup", credentialsBodyValidator, async (c) => {
     const { username, password } = c.req.valid("json");
