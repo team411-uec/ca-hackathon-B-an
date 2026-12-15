@@ -20,6 +20,7 @@
     "@hono/node-server": "^2.1.4",
     "@hono/zod-validator": "^0.9.1",
     "argon2": "^0.45.3",
+    "file-type": "^22.3.0",
     "hono": "^5.0.0",
     "hono-rate-limiter": "^0.5.4",
     "sql-template-tag": "^5.2.1",
