@@ -21,6 +21,7 @@
     "@hono/zod-validator": "^0.9.1",
     "argon2": "^0.45.3",
     "hono": "^5.0.0",
+    "hono-rate-limiter": "^0.5.4",
     "sql-template-tag": "^5.2.1",
     "zod": "^4.6.7"
   },

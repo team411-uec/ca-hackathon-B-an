@@ -6,6 +6,7 @@ import { sql, query } from "../db.js";
 import { HTTPException } from "hono/http-exception";
 import { randomBytes } from "node:crypto";
 import { getCookie, setCookie } from "hono/cookie";
+import { rateLimiter } from "hono-rate-limiter";
 
 const credentialsBodyValidator = zValidator(
   "json",
@@ -14,6 +15,15 @@ const credentialsBodyValidator = zValidator(
     password: z.string().min(8).max(256),
   }),
 );
+
+const signinRateLimiter = rateLimiter({
+  windowMs: 60 * 1000,
+  limit: 5,
+  keyGenerator: async (c) => {
+    const { username } = await c.req.json<{ username: string }>();
+    return username.trim();
+  },
+});
 
 const createSession = (c: Context, userId: number) => {
   const sessionId = randomBytes(32).toString("base64");
@@ -89,7 +99,7 @@ export const authRoute = new Hono()
     return c.json({}, 201);
   })
 
-  .post("/signin", credentialsBodyValidator, async (c) => {
+  .post("/signin", credentialsBodyValidator, signinRateLimiter, async (c) => {
     const { username, password } = c.req.valid("json");
     const result = query(sql`
       SELECT id, password_hash FROM users WHERE name = ${username}
