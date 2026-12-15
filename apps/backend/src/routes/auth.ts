@@ -29,6 +29,10 @@ const createSession = (c: Context, userId: number) => {
     query(sql`DELETE FROM sessions WHERE id = ${oldSessionId}`);
   }
 
+  return { sessionId, expiresAt };
+};
+
+const setSessionCookie = (c: Context, sessionId: string, expiresAt: Date) => {
   setCookie(c, "__Host-session", sessionId, {
     secure: true,
     httpOnly: true,
@@ -49,25 +53,39 @@ export const authRoute = new Hono()
   .post("/signup", credentialsBodyValidator, async (c) => {
     const { username, password } = c.req.valid("json");
     const passwordHash = await argon2.hash(password);
-    const result = query(sql`
-      INSERT INTO users (name, password_hash)
-      VALUES (${username}, ${passwordHash})
-      ON CONFLICT(name) DO NOTHING
-      RETURNING id
-    `);
 
-    if (result.length === 0) {
-      throw new HTTPException(409, {
-        message: "Username already exists",
-      });
+    let session: { sessionId: string; expiresAt: Date };
+
+    query(sql`BEGIN`);
+
+    try {
+      const result = query(sql`
+        INSERT INTO users (name, password_hash)
+        VALUES (${username}, ${passwordHash})
+        ON CONFLICT(name) DO NOTHING
+        RETURNING id
+      `);
+
+      if (result.length === 0) {
+        throw new HTTPException(409, {
+          message: "Username already exists",
+        });
+      }
+
+      const userId = result[0].id;
+
+      if (typeof userId !== "number") {
+        throw new Error("Invalid user ID");
+      }
+
+      session = createSession(c, userId);
+      query(sql`COMMIT`);
+    } catch (error) {
+      query(sql`ROLLBACK`);
+      throw error;
     }
 
-    const userId = result[0].id;
-    if (typeof userId === "number") {
-      createSession(c, userId);
-    } else {
-      throw new Error("Invalid user ID");
-    }
+    setSessionCookie(c, session.sessionId, session.expiresAt);
     return c.json({}, 201);
   })
 
@@ -93,7 +111,8 @@ export const authRoute = new Hono()
 
     const userId = user.id;
     if (typeof userId === "number") {
-      createSession(c, userId);
+      const session = createSession(c, userId);
+      setSessionCookie(c, session.sessionId, session.expiresAt);
     } else {
       throw new Error("Invalid user ID");
     }
