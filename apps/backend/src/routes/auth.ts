@@ -7,6 +7,7 @@ import { HTTPException } from "hono/http-exception";
 import { randomBytes } from "node:crypto";
 import { getCookie, setCookie } from "hono/cookie";
 import { rateLimiter } from "hono-rate-limiter";
+import { hashSessionId } from "../session.js";
 
 const credentialsBodyValidator = zValidator(
   "json",
@@ -27,16 +28,17 @@ const signinRateLimiter = rateLimiter({
 
 const createSession = (c: Context, userId: number) => {
   const sessionId = randomBytes(32).toString("base64");
+  const sessionHash = hashSessionId(sessionId);
   const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
   const oldSessionId = getCookie(c, "__Host-session");
 
   query(sql`
       INSERT INTO sessions(id, user_id, expires_at)
-      VALUES (${sessionId}, ${userId}, ${expiresAt.toISOString()})
+      VALUES (${sessionHash}, ${userId}, ${expiresAt.toISOString()})
       `);
 
   if (oldSessionId) {
-    query(sql`DELETE FROM sessions WHERE id = ${oldSessionId}`);
+    query(sql`DELETE FROM sessions WHERE id = ${hashSessionId(oldSessionId)}`);
   }
 
   return { sessionId, expiresAt };
