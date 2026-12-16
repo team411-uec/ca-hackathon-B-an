@@ -8,6 +8,7 @@ import { randomBytes } from "node:crypto";
 import { getCookie, setCookie } from "hono/cookie";
 import { rateLimiter } from "hono-rate-limiter";
 import { hashSessionId } from "../session.js";
+import { logger } from "../logger.js";
 
 const credentialsBodyValidator = zValidator(
   "json",
@@ -61,7 +62,7 @@ export const deleteExpiredSessions = () => {
       WHERE expires_at <= ${new Date().toISOString()}`,
     );
   } catch (error) {
-    console.error("Failed to delete expired sessions:", error);
+    logger.error(`Failed to delete expired sessions`, error);
   }
 };
 
@@ -113,6 +114,12 @@ export const authRoute = new Hono()
     const user = result[0];
 
     if (!user) {
+      logger.event({
+        id: "auth:failed",
+        level: "warn",
+        message: "Failed login attempt for username",
+        object: { username },
+      });
       throw new HTTPException(401, {
         message: "Invalid username or password",
       });
@@ -120,6 +127,12 @@ export const authRoute = new Hono()
     const verified = await argon2.verify(String(user.password_hash), password);
 
     if (!verified) {
+      logger.event({
+        id: "auth:failed",
+        level: "warn",
+        message: "Failed login attempt for username",
+        object: { username },
+      });
       throw new HTTPException(401, {
         message: "Invalid username or password",
       });
