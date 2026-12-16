@@ -55,10 +55,14 @@ const setSessionCookie = (c: Context, sessionId: string, expiresAt: Date) => {
 };
 
 export const deleteExpiredSessions = () => {
-  query(
-    sql` DELETE FROM sessions 
-    WHERE expires_at <= ${new Date().toISOString()}`,
-  );
+  try {
+    query(
+      sql` DELETE FROM sessions 
+      WHERE expires_at <= ${new Date().toISOString()}`,
+    );
+  } catch (error) {
+    console.error("Failed to delete expired sessions:", error);
+  }
 };
 
 export const authRoute = new Hono()
