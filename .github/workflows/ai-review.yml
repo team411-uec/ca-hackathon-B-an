@@ -47,7 +47,7 @@ jobs:
           SAKURA_AI_ENGINE_API_KEY: ${{ secrets.SAKURA_AI_ENGINE_API_KEY }}
       # A step timeout or cancellation can stop Node before it edits the comment.
       - name: Mark interrupted review
-        if: always() && steps.review.outputs.comment_id && steps.review.outputs.finished != 'true'
+        if: always() && github.event_name == 'issue_comment' && steps.review.outputs.comment_id && steps.review.outputs.finished != 'true'
         timeout-minutes: 1
         env:
           GH_TOKEN: ${{ github.token }}
@@ -55,3 +55,14 @@ jobs:
         run: |
           gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$COMMENT_ID" \
             -f body="AIレビューが中断されたか、結果を更新できませんでした。[実行ログ]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
+      - name: Report failed reply in the original thread
+        if: failure() && github.event_name == 'pull_request_review_comment' && github.event.comment.in_reply_to_id
+        timeout-minutes: 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          ROOT_ID: ${{ github.event.comment.in_reply_to_id }}
+          REASON: ${{ steps.review.outputs.reply_error || '回答処理を完了できませんでした' }}
+        run: |
+          gh api --method POST "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/comments/$ROOT_ID/replies" \
+            -f body="AIの回答に失敗しました。$REASON。再試行するには、このスレッドに再度 /ai と質問を投稿してください。" --silent
