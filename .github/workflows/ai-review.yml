@@ -22,7 +22,7 @@ jobs:
          startsWith(github.event.comment.body, fromJSON('"/ai\n"')) ||
          startsWith(github.event.comment.body, fromJSON('"/ai\r\n"')))))
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 90
     concurrency:
       group: ai-review-${{ github.event.pull_request.number || github.event.issue.number }}-${{ github.event.comment.in_reply_to_id || 'review' }}
       cancel-in-progress: true
@@ -37,9 +37,21 @@ jobs:
         with:
           node-version: 26
           package-manager-cache: false
-      - run: node .github/scripts/ai-review.ts
+      - id: review
+        timeout-minutes: 85
+        run: node .github/scripts/ai-review.ts
         env:
           PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           GH_TOKEN: ${{ github.token }}
           SAKURA_AI_ENGINE_API_KEY: ${{ secrets.SAKURA_AI_ENGINE_API_KEY }}
+      # A step timeout or cancellation can stop Node before it edits the comment.
+      - name: Mark interrupted review
+        if: always() && steps.review.outputs.comment_id && steps.review.outputs.finished != 'true'
+        timeout-minutes: 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMENT_ID: ${{ steps.review.outputs.comment_id }}
+        run: |
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$COMMENT_ID" \
+            -f body="AIレビューが中断されたか、結果を更新できませんでした。[実行ログ]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
