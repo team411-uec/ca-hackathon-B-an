@@ -1,4 +1,8 @@
 packages:
   - "apps/*"
 allowBuilds:
+  argon2: true
   esbuild: true
+peerDependencyRules:
+  allowedVersions:
+    "hono-rate-limiter>hono": "^5.0.0"
