@@ -24,3 +24,5 @@ lerna-debug.log*
 .DS_Store
 
 app.sqlite3
+
+/images/
