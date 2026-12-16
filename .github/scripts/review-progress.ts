@@ -1,4 +1,11 @@
-type State = "待機中" | "レビュー中" | "コード調査中" | "検証・統合中" | "完了" | "失敗";
+type State =
+  | "待機中"
+  | "レビュー中"
+  | "コード調査中"
+  | "検証・統合中"
+  | "完了"
+  | "失敗"
+  | "対象なし";
 
 export function reviewProgress(models: string[], edit: (body: string) => Promise<void>) {
   const started = Date.now();

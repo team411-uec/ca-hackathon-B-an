@@ -1,5 +1,18 @@
+import { posix } from "node:path";
+
 type TreeEntry = { path: string; mode: string; sha: string; size: number };
 export type ToolCall = { name: string; arguments: string };
+export type ToolResult = {
+  text: string;
+  status: "ok" | "empty" | "invalid" | "repeat" | "limit";
+  path?: string;
+  from?: number;
+  to?: number;
+  truncated?: boolean;
+  matches?: number;
+  hits?: { path: string; line: number }[];
+  cached?: boolean;
+};
 type Get = <T>(path: string) => Promise<T>;
 
 export function excluded(path: string) {
@@ -8,7 +21,7 @@ export function excluded(path: string) {
   );
 }
 
-function tool(name: string, description: string, properties: object, required: string[]) {
+export function tool(name: string, description: string, properties: object, required: string[]) {
   return {
     type: "function",
     function: {
@@ -19,6 +32,7 @@ function tool(name: string, description: string, properties: object, required: s
   };
 }
 
+export const toolBytes = 6000;
 const prefix = { type: "string", description: "リポジトリ相対パスの接頭辞。全体は空文字" };
 export const tools = [
   tool("list_files", "参照可能なファイルの一覧を取得", { prefix }, []),
@@ -35,6 +49,19 @@ export const tools = [
     ["path"],
   ),
 ];
+
+// Ignore key order and omitted defaults when comparing calls.
+export function toolKey(call: ToolCall) {
+  try {
+    const { path, start = 1, end, prefix = "", query } = JSON.parse(call.arguments);
+    if (call.name === "list_files") return JSON.stringify([call.name, prefix]);
+    if (call.name === "read_file") return JSON.stringify([call.name, path, start, end]);
+    if (call.name === "search_code") return JSON.stringify([call.name, query, prefix]);
+  } catch {
+    /* Invalid arguments are handled by the tool itself. */
+  }
+  return JSON.stringify([call.name, call.arguments]);
+}
 
 export async function repositoryTools(sha: string, get: Get) {
   const { tree, truncated } = await get<{ tree: TreeEntry[]; truncated: boolean }>(
@@ -64,27 +91,33 @@ export async function repositoryTools(sha: string, get: Get) {
   async function load(id: string) {
     const blob = await get<{ content: string }>(`git/blobs/${id}`);
     const text = Buffer.from(blob.content, "base64").toString("utf8");
-    return text.includes("\0") ? [] : text.split(/\r?\n/);
+    if (!text || text.includes("\0")) return [];
+    const rows = text.split(/\r?\n/);
+    if (rows.at(-1) === "") rows.pop();
+    return rows;
   }
   function lines(id: string) {
     if (!cache.has(id)) cache.set(id, load(id));
     return cache.get(id)!;
   }
 
-  return async (call: ToolCall) => {
+  async function execute(call: ToolCall): Promise<ToolResult> {
+    const invalid = (text: string): ToolResult => ({ status: "invalid", text });
     let args;
     try {
       args = JSON.parse(call.arguments);
     } catch {
-      return "引数はJSONオブジェクトで指定してください";
+      return invalid("引数はJSONオブジェクトで指定してください");
     }
-    const { prefix = "", query, path, start = 1 } = args ?? {};
-    if (typeof prefix !== "string") return "prefix が不正です";
+    const { prefix = "", query, path, start = 1, end } = args ?? {};
+    if (typeof prefix !== "string") return invalid("prefix が不正です");
     const output: string[] = [];
     let bytes = 0;
+    let clipped = false;
     function add(line: string) {
       bytes += Buffer.byteLength(line) + 1;
-      if (bytes > 6000) {
+      if (bytes > toolBytes) {
+        clipped = true;
         output.push("…結果を省略");
         return false;
       }
@@ -93,19 +126,38 @@ export async function repositoryTools(sha: string, get: Get) {
     }
     if (call.name === "read_file") {
       const id = files.get(path);
-      if (!id || !Number.isSafeInteger(start) || start < 1)
-        return "参照できないパスまたは行番号です";
+      if (
+        !id ||
+        !Number.isSafeInteger(start) ||
+        start < 1 ||
+        (end !== undefined && (!Number.isSafeInteger(end) || end < start))
+      )
+        return invalid("参照できないパスまたは行番号です");
       const content = await lines(id);
-      for (let i = start - 1; i < content.length; i++) {
-        if (!add(`${i + 1}: ${content[i].slice(0, 600)}`)) break;
+      let last = start - 1;
+      for (let i = start - 1; i < Math.min(content.length, end ?? Infinity); i++) {
+        const line = content[i];
+        if (!add(`${i + 1}: ${line.length > 600 ? line.slice(0, 600) + "…行末を省略" : line}`))
+          break;
+        if (line.length > 600) clipped = true;
+        last = i + 1;
       }
+      return {
+        text: output.join("\n") || "該当なし",
+        status: last >= start ? "ok" : "empty",
+        path,
+        from: start,
+        to: last >= start ? last : undefined,
+        truncated: clipped,
+      };
     } else if (call.name === "list_files" || call.name === "search_code") {
+      const hits: { path: string; line: number }[] = [];
       const entries = [...files].filter(([name]) => name.startsWith(prefix));
       if (call.name === "list_files") {
         for (const [name] of entries) if (!add(name)) break;
       } else {
         if (typeof query !== "string" || !query.trim() || query.length > 256)
-          return "検索文字列は1〜256文字で指定してください";
+          return invalid("検索文字列は1〜256文字で指定してください");
         // Limit concurrent GitHub requests and stop once the result window fills.
         outer: for (let i = 0; i < entries.length; i += 6) {
           const batch = entries.slice(i, i + 6);
@@ -116,12 +168,90 @@ export async function repositoryTools(sha: string, get: Get) {
               if (at < 0) continue;
               const snippet = line.slice(Math.max(0, at - 150), at + 400);
               if (!add(`${name}:${index + 1}: ${snippet}`)) break outer;
+              hits.push({ path: name, line: index + 1 });
             }
           }
         }
       }
+      const matches = output.length - Number(clipped);
       if (partial) output.push("容量制限により一部のファイルは対象外");
-    } else return "未対応のツールです";
-    return output.join("\n") || "該当なし";
-  };
+      return {
+        text: output.join("\n") || "該当なし",
+        status: matches ? "ok" : "empty",
+        matches,
+        hits: hits.length ? hits : undefined,
+        truncated: clipped || partial,
+      };
+    } else return invalid("未対応のツールです");
+  }
+
+  // All models in this run read the same immutable commit.
+  const answers = new Map<string, Promise<ToolResult>>();
+  async function run(call: ToolCall): Promise<ToolResult> {
+    const key = toolKey(call);
+    const cached = answers.get(key);
+    if (cached) return { ...(await cached), cached: true };
+    const result = execute(call).catch((error) => {
+      answers.delete(key);
+      throw error;
+    });
+    answers.set(key, result);
+    return result;
+  }
+  async function fileLines(path: string) {
+    const id = files.get(path);
+    if (!id) return null;
+    try {
+      return await lines(id);
+    } catch {
+      cache.delete(id);
+      return null;
+    }
+  }
+  // Only resolve direct relative imports against the same allowlisted PR tree.
+  async function imports(paths: Set<string>) {
+    const targets = new Set<string>();
+    for (const path of paths) {
+      if (!/\.[cm]?[jt]sx?$/.test(path)) continue;
+      const source = (await fileLines(path))?.join("\n");
+      if (!source) continue;
+      for (const match of source.matchAll(
+        /^[ \t]*(?:import|export)\s+(?:[^;"']{1,1200}?\s+from\s*)?["'](\.{1,2}\/[^"'\n]+)["']/gm,
+      )) {
+        const name = posix.join(posix.dirname(path), match[1]);
+        const base = name.replace(/\.jsx?$/, "");
+        const resolved = [
+          name,
+          base + ".ts",
+          base + ".tsx",
+          base + ".js",
+          base + "/index.ts",
+          base + "/index.tsx",
+          base + "/index.js",
+        ].find((file) => files.has(file));
+        if (resolved && !paths.has(resolved)) targets.add(resolved);
+        if (targets.size >= 6) break;
+      }
+      if (targets.size >= 6) break;
+    }
+    const refs = await Promise.all(
+      [...targets].map(async (path) => {
+        const rows = await fileLines(path);
+        if (!rows?.length || rows.length > 160) return;
+        const text = rows.map((s, i) => i + 1 + ": " + s).join("\n");
+        if (Buffer.byteLength(text) > toolBytes) return;
+        return { path, from: 1, to: rows.length, text };
+      }),
+    );
+    let bytes = 0;
+    return refs
+      .filter((ref) => ref !== undefined)
+      .filter((ref) => {
+        const size = Buffer.byteLength(JSON.stringify(ref));
+        if (bytes + size > 12000) return false;
+        bytes += size;
+        return true;
+      });
+  }
+  return { execute: run, fileLines, imports };
 }
