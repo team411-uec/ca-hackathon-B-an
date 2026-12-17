@@ -9,8 +9,13 @@ const meta = {
     placeholder: "例：リビング",
     focusBorderColor: "app.primary",
   },
-  render: (args) => (
-    <Field.Root label="エリア名">
+  render: ({ disabled, invalid, ...args }) => (
+    <Field.Root
+      disabled={disabled}
+      errorMessage="エリア名を入力してください"
+      invalid={invalid}
+      label="エリア名"
+    >
       <Input {...args} />
     </Field.Root>
   ),
@@ -21,3 +26,11 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {};
+
+export const Invalid: Story = {
+  args: { invalid: true },
+};
+
+export const Disabled: Story = {
+  args: { disabled: true },
+};
