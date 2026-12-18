@@ -9,7 +9,7 @@ import type { PinPosition } from "../areas/LocationPinPicker.tsx";
 import { PrimaryActionButton } from "../ui/PrimaryActionButton.tsx";
 
 type NamedPhoto = { name: string; image: { url: string } };
-type LocationDetail = PinPosition & { id: number; area: NamedPhoto };
+type LocationDetail = PinPosition & { id: number; area: Area };
 
 export type Item = NamedPhoto & {
   id: number;
@@ -66,7 +66,13 @@ export const ItemDetailModal = createCallable<
     created.current = null;
     setAreas(undefined);
   }
-  const locations = [item.correctLocationDetail, ...item.foundLocationDetails];
+  const original = item.correctLocationDetail;
+  const locationsByArea = new Map<number, LocationDetail[]>();
+  for (const location of item.foundLocationDetails) {
+    const pins = locationsByArea.get(location.area.id);
+    if (pins) pins.push(location);
+    else locationsByArea.set(location.area.id, [location]);
+  }
   return (
     <Modal.Root
       open
@@ -121,15 +127,25 @@ export const ItemDetailModal = createCallable<
                 px="pageGutter"
                 py="3"
               >
-                {locations.map(({ id, area, x, y }, index) => (
-                  <Box as="figure" key={id} flexShrink="0">
-                    <AreaCard
-                      name={`${index === 0 ? "登録場所" : "見つけた場所"}　${area.name}`}
-                      imageUrl={area.image.url}
-                      pin={{ x, y }}
-                    />
-                  </Box>
-                ))}
+                <Box as="figure" flexShrink="0">
+                  <AreaCard
+                    name={`登録場所　${original.area.name}`}
+                    imageUrl={original.area.image.url}
+                    pins={[original]}
+                  />
+                </Box>
+                {Array.from(locationsByArea, ([areaId, pins]) => {
+                  const { area } = pins[0];
+                  return (
+                    <Box as="figure" key={areaId} flexShrink="0">
+                      <AreaCard
+                        name={`見つけた場所　${area.name}`}
+                        imageUrl={area.image.url}
+                        pins={pins}
+                      />
+                    </Box>
+                  );
+                })}
               </Flex>
               <Box px="pageGutter">
                 {failed && <Text role="alert">エリアを読み込めませんでした。</Text>}

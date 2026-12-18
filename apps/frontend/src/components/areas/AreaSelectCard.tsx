@@ -2,8 +2,12 @@ import { Box, Image, Text } from "@yamada-ui/react";
 
 import { LocationPin, type PinPosition } from "./LocationPinPicker.tsx";
 
-type AreaCardProps = { name: string; imageUrl: string; pin?: PinPosition };
-export function AreaCard({ name, imageUrl, pin }: AreaCardProps) {
+type AreaCardProps = {
+  name: string;
+  imageUrl: string;
+  pins?: readonly (PinPosition & { id: number })[];
+};
+export function AreaCard({ name, imageUrl, pins }: AreaCardProps) {
   return (
     <>
       <Box as="span" display="block" position="relative">
@@ -12,11 +16,13 @@ export function AreaCard({ name, imageUrl, pin }: AreaCardProps) {
           alt=""
           display="block"
           w="full"
-          aspectRatio={pin ? undefined : "2 / 1"}
-          h={pin ? "auto" : undefined}
+          aspectRatio={pins ? undefined : "2 / 1"}
+          h={pins ? "auto" : undefined}
           objectFit="cover"
         />
-        {pin && <LocationPin pin={pin} />}
+        {pins?.map((pin) => (
+          <LocationPin key={pin.id} pin={pin} />
+        ))}
       </Box>
       <Text
         as="span"
@@ -39,7 +45,7 @@ export function AreaCard({ name, imageUrl, pin }: AreaCardProps) {
   );
 }
 
-type AreaSelectCardProps = Omit<AreaCardProps, "pin"> & {
+type AreaSelectCardProps = Omit<AreaCardProps, "pins"> & {
   onSelect: () => void;
 };
 
