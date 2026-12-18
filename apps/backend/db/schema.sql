@@ -1,8 +1,4 @@
-CREATE TABLE "schema_migrations" (version varchar(128) primary key);
-CREATE TABLE test (
-  id serial primary key,
-  name text not null
-);
+CREATE TABLE IF NOT EXISTS "schema_migrations" (version varchar(128) primary key);
 CREATE TABLE areas(
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
@@ -11,8 +7,8 @@ CREATE TABLE areas(
 , image_id TEXT NOT NULL);
 CREATE TABLE location_details(
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    position_x INTEGER NOT NULL,
-    position_y INTEGER NOT NULL,
+    position_x REAL NOT NULL,
+    position_y REAL NOT NULL,
     area_id INTEGER NOT NULL,
     user_id INTEGER NOT NULL,
     created_at TEXT DEFAULT (datetime('now', 'localtime'))
@@ -40,7 +36,6 @@ CREATE TABLE sessions(
 );
 -- Dbmate schema migrations
 INSERT INTO "schema_migrations" (version) VALUES
-  ('20261212063529'),
   ('20261212064550'),
   ('20261212071520'),
   ('20261212071659'),
