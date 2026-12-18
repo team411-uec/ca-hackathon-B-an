@@ -1,13 +1,14 @@
+import { ItemList, type ItemListProps } from "./components/items/ItemList.tsx";
 import { Flex, PlusIcon, Text } from "@yamada-ui/react";
 import type { LostItemRegistrationDraft } from "./components/areas/AreaCaptureFlow.tsx";
 import { LostItemRegistrationModal } from "./components/areas/LostItemRegistrationModal.tsx";
 import { PrimaryActionButton } from "./components/ui/PrimaryActionButton.tsx";
 
-type AppProps = {
+type AppProps = ItemListProps & {
   onRegistrationDraft?: (draft: LostItemRegistrationDraft) => void;
 };
 
-export function App({ onRegistrationDraft }: AppProps) {
+export function App({ onRegistrationDraft, loadItems }: AppProps) {
   async function startRegistration() {
     const draft = await LostItemRegistrationModal.call();
     if (draft) onRegistrationDraft?.(draft);
@@ -18,7 +19,7 @@ export function App({ onRegistrationDraft }: AppProps) {
       <Flex
         as="main"
         direction="column"
-        minH="100dvh"
+        h="100dvh"
         px="pageGutter"
         pt="7"
         pb="calc(2rem + env(safe-area-inset-bottom))"
@@ -26,6 +27,7 @@ export function App({ onRegistrationDraft }: AppProps) {
         <Text as="h1" textStyle="pageTitle">
           なくしもの
         </Text>
+        <ItemList loadItems={loadItems} />
         <PrimaryActionButton
           mt="auto"
           startIcon={<PlusIcon boxSize="5" aria-hidden="true" />}

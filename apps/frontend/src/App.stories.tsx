@@ -1,3 +1,5 @@
+import entryway from "./stories/fixtures/entryway.jpg";
+import livingRoom from "./stories/fixtures/living-room.jpg";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { Box } from "@yamada-ui/react";
 import { fn } from "storybook/test";
@@ -21,4 +23,26 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
-export const Default: Story = {};
+export const Default: Story = { args: { loadItems: async () => [] } };
+
+export const WithItems: Story = {
+  args: {
+    loadItems: async () =>
+      [
+        "鍵",
+        "財布",
+        "イヤホン",
+        "眼鏡",
+        "折りたたみ傘",
+        "腕時計",
+        "定期入れ",
+        "スマートフォン",
+        "充電器",
+        "旅行用の小物をまとめたポーチ",
+      ].map((name, id) => ({
+        id,
+        name,
+        image: { url: id % 2 ? livingRoom : entryway },
+      })),
+  },
+};
