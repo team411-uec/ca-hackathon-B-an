@@ -1,4 +1,5 @@
-import { ArrowLeftIcon, Box, Flex, IconButton, Text } from "@yamada-ui/react";
+import { ScreenHeader } from "../ui/ScreenHeader.tsx";
+import { ArrowLeftIcon, Box, Flex, Text } from "@yamada-ui/react";
 import { type ComponentProps, useEffect, useState } from "react";
 import { CameraCapture } from "../camera/CameraCapture.tsx";
 import { ItemRegistrationForm } from "../items/ItemRegistrationForm.tsx";
@@ -85,23 +86,7 @@ export function AreaCaptureFlow({ areas, onBackFromSelection, onSubmit }: AreaCa
   if (screen.kind === "select") {
     return (
       <Box as="main" pt="5" pb="8">
-        <Flex as="header" align="center" gap="2" minH="10" px="pageGutter">
-          {onBackFromSelection && (
-            <IconButton
-              type="button"
-              aria-label="アイテム一覧に戻る"
-              icon={<ArrowLeftIcon aria-hidden="true" />}
-              variant="ghost"
-              boxSize="10"
-              rounded="full"
-              color="app.heading"
-              onClick={onBackFromSelection}
-            />
-          )}
-          <Text as="h1" textStyle="pageTitle">
-            見つけた場所
-          </Text>
-        </Flex>
+        <ScreenHeader title="見つけた場所" onBack={onBackFromSelection} />
         <Box mt="clamp(2rem, 9dvh, 4.875rem)">
           <AreaPicker
             areas={areas}
