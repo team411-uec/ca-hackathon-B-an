@@ -129,7 +129,7 @@ export const ItemDetailModal = createCallable<
               >
                 <Box as="figure" flexShrink="0">
                   <AreaCard
-                    name={`登録場所　${original.area.name}`}
+                    name={`あるべき場所　${original.area.name}`}
                     imageUrl={original.area.image.url}
                     pins={[original]}
                   />
