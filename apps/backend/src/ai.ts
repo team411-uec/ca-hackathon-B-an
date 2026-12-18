@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 const key = process.env.SAKURA_AI_ENGINE_API_KEY;
 if (!key) {
   throw new Error("SAKURA_AI_ENGINE_API_KEYが設定されていません");
@@ -24,7 +26,7 @@ export async function suggestItemName(
     },
   ];
   const requestBody = {
-    model: "preview/Qwen3-VL-30B-A3B-Instruct",
+    model: "preview/gemma-4-31B-it",
     messages: messages,
     max_tokens: 100,
   };
@@ -41,13 +43,6 @@ export async function suggestItemName(
   }
   const result = await response.json();
   const name = result.choices?.[0]?.message?.content;
-
-  if (!name) {
-    throw new Error("Sakura AI returned an empty name");
-  }
-  const trimName = name.trim();
-  if (!trimName) {
-    throw new Error("Sakura AI returned an empty name");
-  }
-  return trimName;
+  const validName = z.string().trim().min(1).max(100).parse(name);
+  return validName;
 }
