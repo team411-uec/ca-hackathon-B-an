@@ -6,7 +6,8 @@ import { getImageRef, idParamValidator } from "../utils.js";
 import { locationDetailBodyValidator } from "./locationDetails.js";
 import { query, sql } from "../db.js";
 import type { HonoEnv } from "../types.js";
-import { existsImage } from "../images.js";
+import { existsImage, getImage } from "../images.js";
+import { suggestItemName } from "../ai.js";
 
 const lostItemBodyValidator = zValidator(
   "json",
@@ -193,5 +194,25 @@ export const lostItemsRoute = new Hono<HonoEnv>()
     }
   })
   .get("/suggest-name/:imageId", imageIdParamValidator, async (c) => {
-    return notImplemented(c.json({ name: "example suggested name" }, 200));
+    const userId = c.get("userId");
+    const { imageId } = c.req.valid("param");
+    const results = query(sql`
+		SELECT name, image_id FROM lost_items WHERE user_id = ${userId}`).map((row) => ({
+      name: row.name as string,
+      image_id: row.image_id as string,
+    }));
+    const imageIdMatchedName = results
+      .filter((row) => row.image_id === imageId)
+      .map((row) => row.name);
+    if (imageIdMatchedName.length > 0) {
+      return c.json({ name: imageIdMatchedName[0] }, 200);
+    }
+    const names = results.map((row) => row.name);
+    const image = await getImage(userId, imageId);
+    if (image == null) {
+      return c.json({ message: "Image not found" }, 404);
+    }
+    const suggestName = await suggestItemName(image.data, image.mime, names);
+
+    return notImplemented(c.json({ name: suggestName }, 200));
   });
