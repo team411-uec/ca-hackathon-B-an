@@ -3,10 +3,25 @@ import { useState } from "react";
 import { AreaNameForm } from "./AreaNameForm.tsx";
 
 type AreaNameOverlayProps =
-  | { readOnly?: false; initialName?: string }
-  | { readOnly: true; initialName: string };
+  | {
+      readOnly?: false;
+      initialName?: string;
+      onConfirmName?: (name: string) => void;
+      onEditName?: () => void;
+    }
+  | {
+      readOnly: true;
+      initialName: string;
+      onConfirmName?: never;
+      onEditName?: never;
+    };
 
-export function AreaNameOverlay({ initialName, readOnly }: AreaNameOverlayProps) {
+export function AreaNameOverlay({
+  initialName,
+  readOnly,
+  onConfirmName,
+  onEditName,
+}: AreaNameOverlayProps) {
   const [areaName, setAreaName] = useState(initialName);
   const [editing, setEditing] = useState(initialName === undefined);
 
@@ -17,6 +32,7 @@ export function AreaNameOverlay({ initialName, readOnly }: AreaNameOverlayProps)
         onConfirm={(name) => {
           setAreaName(name);
           setEditing(false);
+          onConfirmName?.(name);
         }}
       />
     );
@@ -45,7 +61,10 @@ export function AreaNameOverlay({ initialName, readOnly }: AreaNameOverlayProps)
           boxSize="11"
           flexShrink="0"
           color="app.primary"
-          onClick={() => setEditing(true)}
+          onClick={() => {
+            setEditing(true);
+            onEditName?.();
+          }}
         />
       )}
     </Flex>

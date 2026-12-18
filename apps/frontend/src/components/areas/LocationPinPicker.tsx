@@ -1,4 +1,4 @@
-import { Box, Image, MapPinIcon, Text } from "@yamada-ui/react";
+import { Box, Button, Image, MapPinIcon, Text, Undo2Icon } from "@yamada-ui/react";
 import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 
 export type PinPosition = { x: number; y: number };
@@ -8,6 +8,7 @@ type LocationPinPickerProps = {
   pin: PinPosition | null;
   photoOverlay?: ReactNode;
   onPinChange: (position: PinPosition) => void;
+  onClearPin?: () => void;
 };
 
 const center = { x: 0.5, y: 0.5 };
@@ -27,6 +28,7 @@ export function LocationPinPicker({
   pin,
   photoOverlay,
   onPinChange,
+  onClearPin,
 }: LocationPinPickerProps) {
   function placePin(event: MouseEvent<HTMLButtonElement>) {
     if (event.detail === 0) {
@@ -100,20 +102,35 @@ export function LocationPinPicker({
           </Box>
         )}
       </Box>
-      <Text
-        role="status"
-        w="fit-content"
-        mx="auto"
-        mt="6"
-        px="5"
-        py="2"
-        rounded="full"
-        bg="app.tonal"
-        color="app.primary"
-        fontWeight="medium"
-      >
-        {pin ? "別の位置を選ぶとピンを置き直せます" : "写真をタップしてピンを置く"}
-      </Text>
+      {pin && onClearPin ? (
+        <Button
+          type="button"
+          display="flex"
+          mx="auto"
+          mt="6"
+          variant="ghost"
+          color="app.primary"
+          onClick={onClearPin}
+        >
+          <Undo2Icon boxSize="5" aria-hidden="true" />
+          置き直す
+        </Button>
+      ) : (
+        <Text
+          role="status"
+          w="fit-content"
+          mx="auto"
+          mt="6"
+          px="5"
+          py="2"
+          rounded="full"
+          bg="app.tonal"
+          color="app.primary"
+          fontWeight="medium"
+        >
+          {pin ? "別の位置を選ぶとピンを置き直せます" : "写真をタップしてピンを置く"}
+        </Text>
+      )}
     </Box>
   );
 }
