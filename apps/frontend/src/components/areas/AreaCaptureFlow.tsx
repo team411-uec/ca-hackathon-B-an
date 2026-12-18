@@ -1,7 +1,7 @@
 import { ArrowLeftIcon, Box, Flex, IconButton, Text } from "@yamada-ui/react";
 import { type ComponentProps, useEffect, useState } from "react";
 import { CameraCapture } from "../camera/CameraCapture.tsx";
-import { ItemPhotoPreview } from "../items/ItemPhotoPreview.tsx";
+import { ItemRegistrationForm } from "../items/ItemRegistrationForm.tsx";
 import { PrimaryActionButton } from "../ui/PrimaryActionButton.tsx";
 import { AreaNameOverlay } from "./AreaNameOverlay.tsx";
 import { AreaPicker } from "./AreaPicker.tsx";
@@ -9,9 +9,20 @@ import { LocationPinPicker, type PinPosition } from "./LocationPinPicker.tsx";
 
 type AreaCaptureFlowProps = Pick<ComponentProps<typeof AreaPicker>, "areas"> & {
   onBackFromSelection?: () => void;
+  onSubmit: (draft: LostItemRegistrationDraft) => void;
 };
 
 type CapturedPhoto = { blob: Blob; imageUrl: string };
+
+type RegistrationArea =
+  | { kind: "existing"; areaId: number }
+  | { kind: "new"; name: string; photo: Blob };
+
+export type LostItemRegistrationDraft = {
+  name: string;
+  photo: Blob;
+  location: { area: RegistrationArea; pin: PinPosition };
+};
 
 type Screen =
   | { kind: "select" }
@@ -19,14 +30,16 @@ type Screen =
   | { kind: "captured"; photo: CapturedPhoto }
   | { kind: "existing"; areaId: number; imageUrl: string; areaName: string };
 
-type Step = "area" | "item-camera" | "item-preview";
+type Step = "area" | "item-camera" | "item-registration" | "edit-location";
 
-export function AreaCaptureFlow({ areas, onBackFromSelection }: AreaCaptureFlowProps) {
+export function AreaCaptureFlow({ areas, onBackFromSelection, onSubmit }: AreaCaptureFlowProps) {
   const [step, setStep] = useState<Step>("area");
   const [screen, setScreen] = useState<Screen>({ kind: "select" });
   const [areaName, setAreaName] = useState<string>();
   const [pin, setPin] = useState<PinPosition | null>(null);
+  const [editingPin, setEditingPin] = useState<PinPosition | null>(null);
   const [itemPhoto, setItemPhoto] = useState<CapturedPhoto | null>(null);
+  const [itemName, setItemName] = useState("");
   const areaPhotoUrl = screen.kind === "captured" ? screen.photo.imageUrl : undefined;
   const itemPhotoUrl = itemPhoto?.imageUrl;
 
@@ -48,21 +61,11 @@ export function AreaCaptureFlow({ areas, onBackFromSelection }: AreaCaptureFlowP
     return (
       <CameraCapture
         title="ものを撮影"
-        onClose={() => setStep(itemPhoto ? "item-preview" : "area")}
+        onClose={() => setStep(itemPhoto ? "item-registration" : "area")}
         onCapture={(blob) => {
           setItemPhoto({ blob, imageUrl: URL.createObjectURL(blob) });
-          setStep("item-preview");
+          setStep("item-registration");
         }}
-      />
-    );
-  }
-
-  if (step === "item-preview" && itemPhoto) {
-    return (
-      <ItemPhotoPreview
-        imageUrl={itemPhoto.imageUrl}
-        onBack={() => setStep("area")}
-        onRetake={() => setStep("item-camera")}
       />
     );
   }
@@ -119,7 +122,41 @@ export function AreaCaptureFlow({ areas, onBackFromSelection }: AreaCaptureFlowP
     );
   }
 
-  const canContinue = pin !== null && (screen.kind === "existing" || areaName !== undefined);
+  const imageUrl = screen.kind === "captured" ? screen.photo.imageUrl : screen.imageUrl;
+  const locationName = screen.kind === "existing" ? screen.areaName : areaName;
+  const editingLocation = step === "edit-location";
+  const displayedPin = editingLocation ? editingPin : pin;
+  const updatePin = editingLocation ? setEditingPin : setPin;
+
+  if (step === "item-registration" && itemPhoto && pin && locationName) {
+    const area: RegistrationArea =
+      screen.kind === "existing"
+        ? { kind: "existing", areaId: screen.areaId }
+        : { kind: "new", name: locationName, photo: screen.photo.blob };
+
+    return (
+      <ItemRegistrationForm
+        imageUrl={itemPhoto.imageUrl}
+        name={itemName}
+        location={{ name: locationName, imageUrl }}
+        onNameChange={setItemName}
+        onBack={() => setStep("area")}
+        onRetake={() => setStep("item-camera")}
+        onEditLocation={() => {
+          setEditingPin(pin);
+          setStep("edit-location");
+        }}
+        onSubmit={(name) => onSubmit({ name, photo: itemPhoto.blob, location: { area, pin } })}
+      />
+    );
+  }
+
+  function confirmLocation() {
+    if (!displayedPin || !locationName) return;
+
+    if (editingLocation) setPin(displayedPin);
+    setStep(itemPhoto ? "item-registration" : "item-camera");
+  }
 
   return (
     <Box as="main" px="pageGutter" pt="5" pb="8">
@@ -127,14 +164,14 @@ export function AreaCaptureFlow({ areas, onBackFromSelection }: AreaCaptureFlowP
         <Box
           as="button"
           type="button"
-          aria-label="エリア選択に戻る"
+          aria-label={editingLocation ? "登録画面に戻る" : "エリア選択に戻る"}
           display="grid"
           placeItems="center"
           boxSize="10"
           rounded="full"
           color="app.heading"
           cursor="pointer"
-          onClick={returnToSelection}
+          onClick={editingLocation ? () => setStep("item-registration") : returnToSelection}
         >
           <ArrowLeftIcon boxSize="5" aria-hidden="true" />
         </Box>
@@ -143,11 +180,11 @@ export function AreaCaptureFlow({ areas, onBackFromSelection }: AreaCaptureFlowP
         </Text>
       </Flex>
       <LocationPinPicker
-        imageUrl={screen.kind === "captured" ? screen.photo.imageUrl : screen.imageUrl}
-        pin={pin}
+        imageUrl={imageUrl}
+        pin={displayedPin}
         photoOverlay={
-          screen.kind === "existing" ? (
-            <AreaNameOverlay initialName={screen.areaName} readOnly />
+          (screen.kind === "existing" || editingLocation) && locationName ? (
+            <AreaNameOverlay initialName={locationName} readOnly />
           ) : (
             <AreaNameOverlay
               initialName={areaName}
@@ -156,15 +193,15 @@ export function AreaCaptureFlow({ areas, onBackFromSelection }: AreaCaptureFlowP
             />
           )
         }
-        onPinChange={setPin}
-        onClearPin={() => setPin(null)}
+        onPinChange={updatePin}
+        onClearPin={() => updatePin(null)}
       />
       <PrimaryActionButton
-        disabled={!canContinue}
+        disabled={!displayedPin || !locationName}
         mt="8"
-        onClick={() => setStep(itemPhoto ? "item-preview" : "item-camera")}
+        onClick={confirmLocation}
       >
-        次へ
+        {editingLocation ? "場所を確定" : "次へ"}
       </PrimaryActionButton>
     </Box>
   );
