@@ -1,9 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { fn } from "storybook/test";
 import { Box } from "@yamada-ui/react";
-import { AreaSelectCard } from "../components/areas/AreaSelectCard.tsx";
-import entrywayPhoto from "./fixtures/entryway.jpg";
-import livingRoomPhoto from "./fixtures/living-room.jpg";
+import entrywayPhoto from "../../stories/fixtures/entryway.jpg";
+import livingRoomPhoto from "../../stories/fixtures/living-room.jpg";
+import { AreaSelectCard } from "./AreaSelectCard.tsx";
 
 const meta = {
   title: "Areas/AreaSelectCard",
