@@ -77,7 +77,7 @@ export function LoginCard({ authenticate = submitCredentials, onAuthenticated }:
   }
 
   return (
-    <Card.Root w="full"> 
+    <Card.Root w="full">
       <Card.Header>
         <Heading as="h2" textStyle="cardTitle">
           {actionLabel}
