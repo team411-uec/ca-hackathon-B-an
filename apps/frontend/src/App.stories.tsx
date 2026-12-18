@@ -43,6 +43,16 @@ export const WithItems: Story = {
         id,
         name,
         image: { url: id % 2 ? livingRoom : entryway },
+        correctLocationDetail: {
+          id: 1,
+          x: 0.4,
+          y: 0.6,
+          area: { name: "リビング", image: { url: livingRoom } },
+        },
+        foundLocationDetails:
+          id === 0
+            ? [{ id: 2, x: 0.72, y: 0.48, area: { name: "玄関", image: { url: entryway } } }]
+            : [],
       })),
   },
 };

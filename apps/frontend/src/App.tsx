@@ -1,3 +1,4 @@
+import { ItemDetailModal } from "./components/items/ItemDetailModal.tsx";
 import { ItemList, type ItemListProps } from "./components/items/ItemList.tsx";
 import { Flex, PlusIcon, Text } from "@yamada-ui/react";
 import type { LostItemRegistrationDraft } from "./components/areas/AreaCaptureFlow.tsx";
@@ -37,6 +38,7 @@ export function App({ onRegistrationDraft, loadItems }: AppProps) {
         </PrimaryActionButton>
       </Flex>
 
+      <ItemDetailModal />
       <LostItemRegistrationModal areas={[]} />
     </>
   );

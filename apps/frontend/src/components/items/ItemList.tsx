@@ -1,8 +1,7 @@
 import { Box, Grid, Image, Text } from "@yamada-ui/react";
 import { useEffect, useState } from "react";
 import { apiClient } from "../../client.ts";
-
-export type Item = { id: number; name: string; image: { url: string } };
+import { ItemDetailModal, type Item } from "./ItemDetailModal.tsx";
 
 async function fetchItems(signal: AbortSignal) {
   const response = await apiClient["lost-items"].$get({}, { init: { signal } });
@@ -64,7 +63,9 @@ export function ItemList({ loadItems = fetchItems }: ItemListProps) {
           key={item.id}
           as="button"
           type="button"
-          disabled
+          aria-haspopup="dialog"
+          cursor="pointer"
+          onClick={() => void ItemDetailModal.call({ item })}
           bg="app.card"
           color="app.heading"
           overflow="hidden"
