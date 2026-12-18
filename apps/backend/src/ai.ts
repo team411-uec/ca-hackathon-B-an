@@ -1,5 +1,7 @@
 import { z } from "zod";
+import { ensureEnvFilesLoaded } from "./utils.js";
 
+ensureEnvFilesLoaded();
 const key = process.env.SAKURA_AI_ENGINE_API_KEY;
 if (!key) {
   throw new Error("SAKURA_AI_ENGINE_API_KEYが設定されていません");

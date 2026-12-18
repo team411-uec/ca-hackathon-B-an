@@ -3,3 +3,8 @@ export type HonoEnv = {
     userId: number;
   };
 };
+
+export type ImageRef = {
+  id: string;
+  url: string;
+};

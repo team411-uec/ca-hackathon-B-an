@@ -30,4 +30,10 @@ jobs:
       - name: Initialize database
         if: matrix.script == 'test'
         run: pnpm --filter backend migrate:up
+      - name: Run tests
+        if: matrix.script == 'test'
+        env:
+          SAKURA_AI_ENGINE_API_KEY: ${{ secrets.SAKURA_AI_ENGINE_API_KEY }}
+        run: pnpm run test
       - run: pnpm run ${{ matrix.script }}
+        if: matrix.script != 'test'
