@@ -1,9 +1,13 @@
 import { Flex, PlusIcon, Text, HStack } from "@yamada-ui/react";
+import { useState } from "react";
 import { LostItemRegistrationModal } from "./components/areas/LostItemRegistrationModal.tsx";
 import { LoginModal } from "./components/login/LoginModal.tsx";
 import { PrimaryActionButton } from "./components/ui/PrimaryActionButton.tsx";
 
 export function App() {
+  // TODO: ログイン状態の確認APIができたら初期値を取得する。
+  const [loggedIn, setLoggedIn] = useState(false);
+
   return (
     <>
       <Flex
@@ -18,12 +22,11 @@ export function App() {
           <Text as="h1" textStyle="pageTitle">
             なくしもの
           </Text>
-          <PrimaryActionButton 
-            w="auto"
-            onClick={() => void LoginModal.call()}
-          >
-            ログイン
-          </PrimaryActionButton>
+          {!loggedIn && (
+            <PrimaryActionButton w="auto" onClick={() => void LoginModal.call()}>
+              ログイン
+            </PrimaryActionButton>
+          )}
         </HStack>
         <PrimaryActionButton
           mt="auto"
@@ -35,7 +38,7 @@ export function App() {
       </Flex>
 
       <LostItemRegistrationModal areas={[]} />
-      <LoginModal />
+      <LoginModal onAuthenticated={() => setLoggedIn(true)} />
     </>
   );
 }

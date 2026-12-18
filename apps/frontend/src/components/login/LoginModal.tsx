@@ -2,7 +2,9 @@ import { ArrowLeftIcon, IconButton, Modal } from "@yamada-ui/react";
 import { createCallable } from "react-call";
 import { LoginCard } from "./LoginCard.tsx";
 
-export const LoginModal = createCallable<void, void>(({ call }) => (
+type LoginModalProps = { onAuthenticated: () => void };
+
+export const LoginModal = createCallable<void, void, LoginModalProps>(({ call }) => (
   <Modal.Root
     open
     onClose={() => call.end()}
@@ -26,7 +28,12 @@ export const LoginModal = createCallable<void, void>(({ call }) => (
         onClick={() => call.end()}
       />
       <Modal.Body display="flex" alignItems="center" justifyContent="center" flex="1" pb="16">
-        <LoginCard onAuthenticated={() => call.end()} />
+        <LoginCard
+          onAuthenticated={() => {
+            call.root.onAuthenticated();
+            call.end();
+          }}
+        />
       </Modal.Body>
     </Modal.Content>
   </Modal.Root>
