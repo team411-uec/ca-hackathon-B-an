@@ -1,6 +1,7 @@
 import { ArrowLeftIcon, Box, Flex, Text } from "@yamada-ui/react";
 import { type ComponentProps, useEffect, useState } from "react";
 import { CameraCapture } from "../camera/CameraCapture.tsx";
+import { AreaNameOverlay } from "./AreaNameOverlay.tsx";
 import { AreaPicker } from "./AreaPicker.tsx";
 import { LocationPinPicker, type PinPosition } from "./LocationPinPicker.tsx";
 
@@ -73,12 +74,18 @@ export function AreaCaptureFlow({ areas }: AreaCaptureFlowProps) {
           位置を指定
         </Text>
       </Flex>
-      {screen.kind === "existing" && (
-        <Text mb="3" color="app.heading" fontWeight="bold">
-          {screen.areaName}
-        </Text>
-      )}
-      <LocationPinPicker imageUrl={screen.imageUrl} pin={pin} onPinChange={setPin} />
+      <LocationPinPicker
+        imageUrl={screen.imageUrl}
+        pin={pin}
+        photoOverlay={
+          screen.kind === "existing" ? (
+            <AreaNameOverlay initialName={screen.areaName} readOnly />
+          ) : (
+            <AreaNameOverlay />
+          )
+        }
+        onPinChange={setPin}
+      />
     </Box>
   );
 }

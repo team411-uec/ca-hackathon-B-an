@@ -1,11 +1,12 @@
 import { Box, Image, MapPinIcon, Text } from "@yamada-ui/react";
-import type { KeyboardEvent, MouseEvent } from "react";
+import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 
 export type PinPosition = { x: number; y: number };
 
 type LocationPinPickerProps = {
   imageUrl: string;
   pin: PinPosition | null;
+  photoOverlay?: ReactNode;
   onPinChange: (position: PinPosition) => void;
 };
 
@@ -21,7 +22,12 @@ function clampToImage(value: number) {
   return Math.min(1, Math.max(0, value));
 }
 
-export function LocationPinPicker({ imageUrl, pin, onPinChange }: LocationPinPickerProps) {
+export function LocationPinPicker({
+  imageUrl,
+  pin,
+  photoOverlay,
+  onPinChange,
+}: LocationPinPickerProps) {
   function placePin(event: MouseEvent<HTMLButtonElement>) {
     if (event.detail === 0) {
       onPinChange(pin ?? center);
@@ -46,41 +52,52 @@ export function LocationPinPicker({ imageUrl, pin, onPinChange }: LocationPinPic
 
   return (
     <Box>
-      <Box
-        as="button"
-        type="button"
-        aria-label="エリアの写真にピンを置く。矢印キーで位置を調整できます"
-        onClick={placePin}
-        onKeyDown={movePin}
-        display="block"
-        position="relative"
-        w="full"
-        p="0"
-        rounded="xl"
-        cursor="crosshair"
-        _focusVisible={{ outline: "2px solid", outlineColor: "app.primary", outlineOffset: "2px" }}
-      >
-        <Image
-          src={imageUrl}
-          alt=""
+      <Box position="relative">
+        <Box
+          as="button"
+          type="button"
+          aria-label="エリアの写真にピンを置く。矢印キーで位置を調整できます"
+          onClick={placePin}
+          onKeyDown={movePin}
           display="block"
+          position="relative"
           w="full"
-          h="auto"
+          p="0"
           rounded="xl"
-          draggable={false}
-        />
-        {pin && (
-          <MapPinIcon
-            aria-hidden="true"
-            position="absolute"
-            left={`${pin.x * 100}%`}
-            top={`${pin.y * 100}%`}
-            transform="translate(-50%, -100%)"
-            boxSize="9"
-            color="white"
-            fill="app.pin"
-            pointerEvents="none"
+          cursor="crosshair"
+          _focusVisible={{
+            outline: "2px solid",
+            outlineColor: "app.primary",
+            outlineOffset: "2px",
+          }}
+        >
+          <Image
+            src={imageUrl}
+            alt=""
+            display="block"
+            w="full"
+            h="auto"
+            rounded="xl"
+            draggable={false}
           />
+          {pin && (
+            <MapPinIcon
+              aria-hidden="true"
+              position="absolute"
+              left={`${pin.x * 100}%`}
+              top={`${pin.y * 100}%`}
+              transform="translate(-50%, -100%)"
+              boxSize="9"
+              color="white"
+              fill="app.pin"
+              pointerEvents="none"
+            />
+          )}
+        </Box>
+        {photoOverlay && (
+          <Box position="absolute" top="3" left="3" maxW="calc(100% - 1.5rem)" zIndex="1">
+            {photoOverlay}
+          </Box>
         )}
       </Box>
       <Text
