@@ -1,0 +1,68 @@
+name: AI Review
+
+on:
+  pull_request_review_comment:
+    types: [created]
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  review:
+    if: |
+      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) &&
+      ((github.event_name == 'issue_comment' && github.event.issue.pull_request &&
+        github.event.issue.state == 'open' && github.event.comment.body == '/ai-review') ||
+       (github.event_name == 'pull_request_review_comment' && github.event.comment.in_reply_to_id &&
+        github.event.pull_request.state == 'open' && github.event.pull_request.head.repo.full_name == github.repository &&
+        (github.event.comment.body == '/ai' || startsWith(github.event.comment.body, '/ai ') ||
+         startsWith(github.event.comment.body, fromJSON('"/ai\n"')) ||
+         startsWith(github.event.comment.body, fromJSON('"/ai\r\n"')))))
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    concurrency:
+      group: ai-review-${{ github.event.pull_request.number || github.event.issue.number }}-${{ github.event.comment.in_reply_to_id || 'review' }}
+      cancel-in-progress: true
+    steps:
+      # Only run the trusted script from the default branch, never PR code.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - id: review
+        timeout-minutes: 85
+        run: node .github/scripts/ai-review.ts
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
+          SAKURA_AI_ENGINE_API_KEY: ${{ secrets.SAKURA_AI_ENGINE_API_KEY }}
+      # A step timeout or cancellation can stop Node before it edits the comment.
+      - name: Mark interrupted review
+        if: always() && github.event_name == 'issue_comment' && steps.review.outputs.comment_id && steps.review.outputs.finished != 'true'
+        timeout-minutes: 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMENT_ID: ${{ steps.review.outputs.comment_id }}
+        run: |
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$COMMENT_ID" \
+            -f body="AIレビューが中断されたか、結果を更新できませんでした。[実行ログ]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
+      - name: Report failed reply in the original thread
+        if: failure() && github.event_name == 'pull_request_review_comment' && github.event.comment.in_reply_to_id
+        timeout-minutes: 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          ROOT_ID: ${{ github.event.comment.in_reply_to_id }}
+          REASON: ${{ steps.review.outputs.reply_error || '回答処理を完了できませんでした' }}
+        run: |
+          gh api --method POST "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/comments/$ROOT_ID/replies" \
+            -f body="AIの回答に失敗しました。$REASON。再試行するには、このスレッドに再度 /ai と質問を投稿してください。" --silent
