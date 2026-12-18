@@ -97,11 +97,19 @@ export async function repositoryTools(sha: string, get: Get) {
     return rows;
   }
   function lines(id: string) {
-    if (!cache.has(id)) cache.set(id, load(id));
+    if (!cache.has(id)) {
+      cache.set(
+        id,
+        load(id).catch((error) => {
+          cache.delete(id);
+          throw error;
+        }),
+      );
+    }
     return cache.get(id)!;
   }
 
-  async function execute(call: ToolCall): Promise<ToolResult> {
+  async function execute(call: ToolCall, signal?: AbortSignal): Promise<ToolResult> {
     const invalid = (text: string): ToolResult => ({ status: "invalid", text });
     let args;
     try {
@@ -134,6 +142,7 @@ export async function repositoryTools(sha: string, get: Get) {
       )
         return invalid("参照できないパスまたは行番号です");
       const content = await lines(id);
+      signal?.throwIfAborted();
       let last = start - 1;
       for (let i = start - 1; i < Math.min(content.length, end ?? Infinity); i++) {
         const line = content[i];
@@ -160,8 +169,10 @@ export async function repositoryTools(sha: string, get: Get) {
           return invalid("検索文字列は1〜256文字で指定してください");
         // Limit concurrent GitHub requests and stop once the result window fills.
         outer: for (let i = 0; i < entries.length; i += 6) {
+          signal?.throwIfAborted();
           const batch = entries.slice(i, i + 6);
           const contents = await Promise.all(batch.map(([, id]) => lines(id)));
+          signal?.throwIfAborted();
           for (const [j, [name]] of batch.entries()) {
             for (const [index, line] of contents[j].entries()) {
               const at = line.indexOf(query);
@@ -187,10 +198,17 @@ export async function repositoryTools(sha: string, get: Get) {
 
   // All models in this run read the same immutable commit.
   const answers = new Map<string, Promise<ToolResult>>();
-  async function run(call: ToolCall): Promise<ToolResult> {
+  async function run(call: ToolCall, signal?: AbortSignal): Promise<ToolResult> {
+    signal?.throwIfAborted();
     const key = toolKey(call);
     const cached = answers.get(key);
     if (cached) return { ...(await cached), cached: true };
+    if (signal) {
+      // An interrupted search must not interrupt another reviewer using the same tree.
+      const result = await execute(call, signal);
+      if (!answers.has(key)) answers.set(key, Promise.resolve(result));
+      return result;
+    }
     const result = execute(call).catch((error) => {
       answers.delete(key);
       throw error;
@@ -204,12 +222,11 @@ export async function repositoryTools(sha: string, get: Get) {
     try {
       return await lines(id);
     } catch {
-      cache.delete(id);
       return null;
     }
   }
   // Only resolve direct relative imports against the same allowlisted PR tree.
-  async function imports(paths: Set<string>) {
+  async function imports(paths: Set<string>, limit = 6) {
     const targets = new Set<string>();
     for (const path of paths) {
       if (!/\.[cm]?[jt]sx?$/.test(path)) continue;
@@ -230,9 +247,9 @@ export async function repositoryTools(sha: string, get: Get) {
           base + "/index.js",
         ].find((file) => files.has(file));
         if (resolved && !paths.has(resolved)) targets.add(resolved);
-        if (targets.size >= 6) break;
+        if (targets.size >= limit) break;
       }
-      if (targets.size >= 6) break;
+      if (targets.size >= limit) break;
     }
     const refs = await Promise.all(
       [...targets].map(async (path) => {
@@ -253,5 +270,5 @@ export async function repositoryTools(sha: string, get: Get) {
         return true;
       });
   }
-  return { execute: run, fileLines, imports };
+  return { execute: run, fileLines, imports, canRead: (path: string) => files.has(path) };
 }

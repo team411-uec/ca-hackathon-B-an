@@ -31,6 +31,7 @@ const query = `
 async function page(pr: string, before?: string): Promise<Page> {
   const response = await fetch("https://api.github.com/graphql", {
     method: "POST",
+    signal: AbortSignal.timeout(60_000),
     headers: {
       Authorization: `Bearer ${process.env.GH_TOKEN}`,
       "Content-Type": "application/json",

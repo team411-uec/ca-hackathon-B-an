@@ -1,4 +1,4 @@
-// node --env-file=.env.local .github/scripts/review-local.ts <base> <head>
+// node --env-file=.env.local .github/scripts/review-local.ts <base> <head> [--grounded|--kimi-only|--quick]
 // Only committed files are sent to Sakura. Never post to GitHub.
 import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdtempSync } from "node:fs";
@@ -9,9 +9,18 @@ import { reviewTrace } from "./ai-engine.ts";
 import { annotate, type Patch } from "./review-diff.ts";
 import { excluded, repositoryTools } from "./review-tools.ts";
 
-const [from, to] = process.argv.slice(2);
-if (process.env.CI || process.env.GITHUB_ACTIONS || !from || !to)
-  throw new Error("ローカルで review-local.ts <base> <head> を指定してください");
+const [from, to, mode, ...extra] = process.argv.slice(2);
+if (
+  process.env.CI ||
+  process.env.GITHUB_ACTIONS ||
+  !from ||
+  !to ||
+  (mode && !["--grounded", "--kimi-only", "--quick"].includes(mode)) ||
+  extra.length
+)
+  throw new Error(
+    "ローカルで review-local.ts <base> <head> [--grounded|--kimi-only|--quick] を指定してください",
+  );
 
 function git(...args: string[]) {
   return execFileSync("git", args, { encoding: "utf8", maxBuffer: 32_000_000 });
@@ -74,6 +83,18 @@ reviewTrace.subscribe((event) => {
   } else record(event);
 });
 const warnings: string[] = [];
-const comments = await reviewAll(patches, repo, [], warnings, { update() {} });
-record({ comments, warnings });
+const { comments, batches } = await reviewAll(
+  patches,
+  repo,
+  [],
+  warnings,
+  { update() {} },
+  {
+    mode: mode === "--quick" ? "quick" : "grounded",
+    kimiOnly: mode === "--kimi-only",
+  },
+);
+record({ comments, batches, warnings });
 if (warnings.length) console.warn(warnings);
+if (!batches.complete && !batches.partial && (batches.failed || batches.skipped))
+  process.exitCode = 1;
