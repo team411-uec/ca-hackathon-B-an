@@ -13,25 +13,22 @@ const change = {
   patch: "@@ -3,2 +3,2 @@\n-  return limit > 0;\n+  return limit >= 0;\n }",
 };
 
-test("matches only the exact old or new line associated with an anchor", () => {
+test("takes the exact old or new quote only from the specified changed file", () => {
   const [batch] = [...reviewBatches([change])];
   const evidence = changeEvidence(batch.patches);
-  assert.equal(evidence.quote(1, "return limit > 0;"), "return limit > 0;");
-  assert.equal(evidence.quote(2, "return limit >= 0;"), "return limit >= 0;");
-  assert.equal(evidence.quote(2, "return limit > 0;"), undefined);
-  assert.equal(evidence.quote(2, "limit >= 0"), undefined);
-  assert.equal(evidence.quote(2, "return limit  >= 0;"), undefined);
-  assert.equal(evidence.quote(20, "return limit >= 0;"), undefined);
+  assert.equal(evidence.quote(1, change.filename), "return limit > 0;");
+  assert.equal(evidence.quote(2, change.filename), "return limit >= 0;");
+  assert.equal(evidence.quote(2, "ci.yml"), undefined);
+  assert.equal(evidence.quote(20, change.filename), undefined);
   assert.match(evidence.snippet(2)?.text ?? "", /^@@ -3,2 \+3,2 @@/);
 });
 
-test("only an omitted final JS or TS semicolon is restored from the actual line", () => {
-  const [batch] = [...reviewBatches([change])];
+test("keeps snippets inside the hunk associated with the changed line", () => {
+  const [batch] = [
+    ...reviewBatches([{ ...change, patch: change.patch + "\n@@ -40,1 +40,1 @@\n-old\n+new" }]),
+  ];
   const evidence = changeEvidence(batch.patches);
-  assert.equal(evidence.quote(2, "return limit >= 0"), "return limit >= 0;");
-  assert.equal(evidence.quote(2, "return limit > 0"), undefined);
-  const sql = changeEvidence(batch.patches.map((fragment) => ({ ...fragment, filename: "x.sql" })));
-  assert.equal(sql.quote(2, "return limit >= 0"), undefined);
+  assert.doesNotMatch(evidence.snippet(2)?.text ?? "", /@@ -40/);
 });
 
 test("routes small JS and TS diffs by file count, change count, and scope", () => {

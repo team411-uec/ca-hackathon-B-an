@@ -62,32 +62,103 @@ export function changeEvidence(patches: Patch[]) {
     }
   }
   return {
-    quote(id: number, quote: string) {
+    quote(id: number, path: string) {
       const change = changes.get(id);
-      if (!change?.quote || change.quote.length > 800) return;
-      const expected = change.quote;
-      const given = quote.trim();
-      if (!given) return;
-      if (
-        expected === given ||
-        (javascriptPath.test(change.path) &&
-          expected.endsWith(";") &&
-          expected.slice(0, -1).trimEnd() === given)
-      )
-        return expected;
+      if (change?.path === path && change.quote && change.quote.length <= 800) return change.quote;
     },
-    snippet(id: number) {
+    snippet(id: number, anchorOnly = false) {
       const change = changes.get(id);
       if (!change) return;
       const { path, rows, index, start } = change;
+      if (anchorOnly) return { id: `diff-${id}`, path, text: rows[index] };
       const first = Math.max(start, index - 10);
+      const next = rows.findIndex((row, i) => i > index && row.startsWith("@@ "));
+      const end = next === -1 ? index + 11 : Math.min(next, index + 11);
       const excerpt = rows
-        .slice(first, index + 11)
+        .slice(first, end)
         .map((row) => (row.length > 900 ? row.slice(0, 900) + "…行末を省略" : row));
       if (first > start && rows[start].startsWith("@@ ")) excerpt.unshift(rows[start]);
       return { id: `diff-${id}`, path, text: excerpt.join("\n") };
     },
   };
+}
+
+export function supportingDiffs(paths: Iterable<string>, patches: ReadonlyMap<string, Patch>) {
+  let remaining = 12_000;
+  const sources: { id: string; path: string; text: string }[] = [];
+  for (const path of new Set(paths)) {
+    const text = patches.get(path)?.patch;
+    if (!text) continue;
+    const bytes = Buffer.byteLength(text);
+    if (bytes > Math.min(8_000, remaining)) continue;
+    remaining -= bytes;
+    sources.push({ id: `patch-${sources.length + 1}`, path, text });
+  }
+  return sources;
+}
+
+export const repositoryContractPath =
+  /(?:^|\/)(?:docs?|tests?|specs?|__tests__|vendor)\/|\.(?:md|rst|adoc|(?:test|spec)\.[cm]?[jt]sx?)$/i;
+
+export function diffHeadLines(text: string) {
+  const spans: [number, number][] = [];
+  let line = 0;
+  for (const row of text.split("\n")) {
+    if (row.startsWith("@@ ")) {
+      line = Number(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(row)?.[1] ?? 0);
+    } else if (line && /^[ +]/.test(row)) {
+      const span = spans.at(-1);
+      if (span?.[1] === line - 1) span[1] = line;
+      else spans.push([line, line]);
+      line++;
+    }
+  }
+  return spans;
+}
+
+// Split only numbered, complete references. Retain guards and callers in gaps
+// between hunks and keep complete contract references available for citation.
+export function compactReferences(
+  refs: Reference[],
+  provided: Map<string, [number, number][]> = new Map(),
+) {
+  const output: Reference[] = [];
+  for (const ref of refs) {
+    const spans = provided.get(ref.path) ?? [];
+    if (spans.some(([from, to]) => from <= ref.from && to >= ref.to)) continue;
+    const rows = ref.text.split("\n");
+    const parts: Reference[] = [];
+    if (
+      !ref.truncated &&
+      rows.length === ref.to - ref.from + 1 &&
+      rows.every((row, i) => row.startsWith(`${ref.from + i}: `))
+    ) {
+      let from = ref.from;
+      for (const [start, end] of [...spans].sort(([a], [b]) => a - b)) {
+        if (end < from) continue;
+        if (start > ref.to) break;
+        if (start > from)
+          parts.push({
+            ...ref,
+            from,
+            to: start - 1,
+            text: rows.slice(from - ref.from, start - ref.from).join("\n"),
+          });
+        from = Math.max(from, end + 1);
+      }
+      if (from <= ref.to)
+        parts.push({ ...ref, from, text: rows.slice(from - ref.from).join("\n") });
+    } else {
+      parts.push(ref);
+    }
+    const selected =
+      Buffer.byteLength(JSON.stringify(parts)) <= Buffer.byteLength(JSON.stringify([ref]))
+        ? parts
+        : [ref];
+    output.push(...selected);
+    if (!ref.truncated) provided.set(ref.path, [...spans, [ref.from, ref.to]]);
+  }
+  return output;
 }
 
 export async function nearbyCode(

@@ -1,4 +1,11 @@
 import { posix } from "node:path";
+import { repositoryContractPath } from "./review-evidence.ts";
+
+const javascriptPath = /\.[cm]?[jt]sx?$/i;
+const sqlTableReference =
+  /\b(?:FROM|JOIN|INTO|UPDATE|(?:CREATE|ALTER|DROP)\s+TABLE(?:\s+IF\s+(?:NOT\s+)?EXISTS)?)\s+["`\[]?([a-z_]\w*)/gi;
+const databaseContractTerms =
+  /\b(?:SQL|SQLite\d*|Postgres(?:QL)?|MySQL|MariaDB|DB|database|dbmate|schema|migrat\w*|rollback|table|DDL|ALTER|DROP)\b|マイグレーション|ロールバック|テーブル|スキーマ|移行|データベース/i;
 
 type TreeEntry = { path: string; mode: string; sha: string; size: number };
 export type ToolCall = { name: string; arguments: string };
@@ -68,6 +75,7 @@ export async function repositoryTools(sha: string, get: Get) {
     `git/trees/${sha}?recursive=1`,
   );
   const files = new Map<string, string>();
+  const smallModules = new Set<string>();
   let remaining = 8_000_000;
   let partial = truncated;
   for (const file of tree) {
@@ -84,6 +92,7 @@ export async function repositoryTools(sha: string, get: Get) {
     }
     remaining -= file.size;
     files.set(file.path, file.sha);
+    if (file.size <= 32_000 && javascriptPath.test(file.path)) smallModules.add(file.path);
   }
 
   // Resolve only blob IDs from the PR tree, never paths supplied by the model.
@@ -225,34 +234,63 @@ export async function repositoryTools(sha: string, get: Get) {
       return null;
     }
   }
-  // Only resolve direct relative imports against the same allowlisted PR tree.
-  async function imports(paths: Set<string>, limit = 6) {
-    const targets = new Set<string>();
-    for (const path of paths) {
-      if (!/\.[cm]?[jt]sx?$/.test(path)) continue;
-      const source = (await fileLines(path))?.join("\n");
-      if (!source) continue;
-      for (const match of source.matchAll(
-        /^[ \t]*(?:import|export)\s+(?:[^;"']{1,1200}?\s+from\s*)?["'](\.{1,2}\/[^"'\n]+)["']/gm,
-      )) {
-        const name = posix.join(posix.dirname(path), match[1]);
-        const base = name.replace(/\.jsx?$/, "");
-        const resolved = [
-          name,
-          base + ".ts",
-          base + ".tsx",
-          base + ".js",
-          base + "/index.ts",
-          base + "/index.tsx",
-          base + "/index.js",
-        ].find((file) => files.has(file));
-        if (resolved && !paths.has(resolved)) targets.add(resolved);
-        if (targets.size >= limit) break;
-      }
-      if (targets.size >= limit) break;
+
+  let databaseContracts: ReturnType<typeof scanDatabaseContracts> | undefined;
+  function databaseContractSources() {
+    return (databaseContracts ??= scanDatabaseContracts());
+  }
+
+  async function scanDatabaseContracts() {
+    const documents = tree.filter(
+      ({ path, mode }) => ["100644", "100755"].includes(mode) && repositoryContractPath.test(path),
+    );
+    // If any eligible document is unavailable or the small scan would be incomplete,
+    // leave the candidate in the ordinary verification flow.
+    if (
+      partial ||
+      documents.length > 8 ||
+      documents.reduce((size, document) => size + document.size, 0) > 32_000 ||
+      documents.some(({ path }) => !files.has(path))
+    )
+      return;
+    const content = await Promise.all(documents.map(({ path }) => fileLines(path)));
+    if (content.some((rows) => rows === null)) return;
+    const paths: string[] = [];
+    const identifiers = new Set<string>();
+    for (const [index, { path }] of documents.entries()) {
+      const text = [path, ...content[index]!].join("\n");
+      if (databaseContractTerms.test(text)) paths.push(path);
+      else for (const match of text.toLowerCase().matchAll(/[a-z_]\w*/g)) identifiers.add(match[0]);
     }
+    return { paths, identifiers, references: await readReferences(paths, 6_000) };
+  }
+  // Resolve imports within the same allowlisted tree and reuse blob reads.
+  async function relativeImports(path: string) {
+    if (!javascriptPath.test(path)) return [];
+    const source = (await fileLines(path))?.join("\n") ?? "";
+    const targets = new Set<string>();
+    for (const match of source.matchAll(
+      /^[ \t]*(?:import|export)\s+(?:[^;"']{1,1200}?\s+from\s*)?["'](\.{1,2}\/[^"'\n]+)["']/gm,
+    )) {
+      const name = posix.join(posix.dirname(path), match[1]);
+      const base = name.replace(/\.jsx?$/, "");
+      const resolved = [
+        name,
+        base + ".ts",
+        base + ".tsx",
+        base + ".js",
+        base + "/index.ts",
+        base + "/index.tsx",
+        base + "/index.js",
+      ].find((file) => files.has(file));
+      if (resolved) targets.add(resolved);
+    }
+    return [...targets];
+  }
+
+  async function readReferences(paths: Iterable<string>, budget = 12_000) {
     const refs = await Promise.all(
-      [...targets].map(async (path) => {
+      [...paths].map(async (path) => {
         const rows = await fileLines(path);
         if (!rows?.length || rows.length > 160) return;
         const text = rows.map((s, i) => i + 1 + ": " + s).join("\n");
@@ -265,10 +303,153 @@ export async function repositoryTools(sha: string, get: Get) {
       .filter((ref) => ref !== undefined)
       .filter((ref) => {
         const size = Buffer.byteLength(JSON.stringify(ref));
-        if (bytes + size > 12000) return false;
+        if (bytes + size > budget) return false;
         bytes += size;
         return true;
       });
   }
-  return { execute: run, fileLines, imports, canRead: (path: string) => files.has(path) };
+  async function imports(paths: Set<string>, limit = 6) {
+    const targets = new Set<string>();
+    for (const path of paths) {
+      for (const target of await relativeImports(path)) {
+        if (!paths.has(target)) targets.add(target);
+        if (targets.size >= limit) return readReferences(targets);
+      }
+    }
+    return readReferences(targets);
+  }
+
+  let migrationTables: Promise<{ path: string; tables: Set<string> }[]> | undefined;
+  async function indexMigrations() {
+    const paths = [...files.keys()]
+      .filter((path) => /(?:^|\/)migrations\/[^/]+\.sql$/i.test(path))
+      .sort((a, b) => b.localeCompare(a))
+      .slice(0, 24);
+    const index: { path: string; tables: Set<string> }[] = [];
+    for (let offset = 0; offset < paths.length; offset += 4) {
+      const entries = await Promise.all(
+        paths.slice(offset, offset + 4).map(async (path) => {
+          const up =
+            (await fileLines(path))?.join("\n").split(/^\s*--\s*migrate:down\b/im, 1)[0] ?? "";
+          const tables = new Set(
+            [...up.matchAll(sqlTableReference)].map(([, name]) => name.toLowerCase()),
+          );
+          return { path, tables };
+        }),
+      );
+      index.push(...entries);
+    }
+    return index;
+  }
+
+  async function setupReferences(patches: { filename: string; patch: string }[]) {
+    const paths = new Set<string>();
+    const tables = new Set<string>();
+    for (const { filename, patch } of patches) {
+      if (filename.startsWith("apps/backend/") || filename.startsWith(".github/workflows/")) {
+        if (/\b(?:dbmate|migrate:up|DATABASE_(?:URL|PATH)|node:sqlite)\b/.test(patch)) {
+          paths.add("apps/backend/package.json");
+          // This tracked file contains the public SQLite path configuration.
+          paths.add("apps/backend/.env");
+        }
+        for (const [, name] of patch.matchAll(sqlTableReference)) tables.add(name.toLowerCase());
+      }
+    }
+    if (tables.size) {
+      const migrations = await (migrationTables ??= indexMigrations());
+      for (const entry of migrations) {
+        if ([...entry.tables].some((table) => tables.has(table))) paths.add(entry.path);
+        if (paths.size >= 4) break;
+      }
+    }
+    return readReferences([...paths].slice(0, 4), 4_000);
+  }
+
+  async function verificationContext(causes: Set<string>, changedPaths: Iterable<string>) {
+    const changed = new Set(changedPaths);
+    const targets = new Set<string>();
+    const modules = [...causes].filter((path) => javascriptPath.test(path));
+    for (const path of modules) {
+      for (const target of await relativeImports(path)) targets.add(target);
+    }
+
+    // Search the same source directory for unchanged callers, with a fixed blob budget.
+    const scopes = new Set(
+      modules.map((path) => {
+        const src = /^(?:.*\/)?src\//.exec(path)?.[0];
+        const directory = posix.dirname(path);
+        return src ?? (directory === "." ? "" : directory + "/");
+      }),
+    );
+    const possibleCallers = [...changed]
+      .filter((path) => !causes.has(path) && javascriptPath.test(path))
+      .slice(0, modules.length ? 12 : 0);
+    const unchanged = [...smallModules].filter(
+      (path) => !changed.has(path) && [...scopes].some((scope) => path.startsWith(scope)),
+    );
+    // Root entry points are useful when a changed handler is reached through a router.
+    unchanged.sort((a, b) => a.split("/").length - b.split("/").length);
+    possibleCallers.push(...unchanged.slice(0, 12));
+    const importedBy = new Map<string, string[]>();
+    for (let i = 0; i < possibleCallers.length; i += 4) {
+      const paths = possibleCallers.slice(i, i + 4);
+      const imports = await Promise.all(paths.map(relativeImports));
+      for (const [index, path] of paths.entries()) {
+        for (const target of imports[index]) {
+          const callers = importedBy.get(target) ?? [];
+          callers.push(path);
+          importedBy.set(target, callers);
+        }
+      }
+    }
+    const callers = new Set<string>();
+    let frontier = modules;
+    for (let depth = 0; depth < 3 && frontier.length; depth++) {
+      const next: string[] = [];
+      for (const path of frontier) {
+        const source = (await fileLines(path))?.join("\n") ?? "";
+        const symbols = [
+          ...source.matchAll(/\bexport\s+(?:async\s+)?(?:function|const|class)\s+([\w$]+)/g),
+        ].map((match) => match[1]);
+        for (const caller of importedBy.get(path) ?? []) {
+          if (causes.has(caller) || callers.has(caller)) continue;
+          if (!changed.has(caller) && symbols.length) {
+            const content = (await fileLines(caller))?.join("\n") ?? "";
+            const identifiers = new Set(content.match(/[\w$]+/g));
+            if (!symbols.some((symbol) => identifiers.has(symbol))) continue;
+          }
+          callers.add(caller);
+          next.push(caller);
+        }
+      }
+      frontier = next;
+    }
+
+    const related = new Set([...causes, ...[...targets].slice(0, 2), ...callers, ...targets]);
+    // In spare slots, follow one more import through a dependency changed in this PR.
+    if (related.size < 8) {
+      const intermediates = [...targets]
+        .filter((path) => changed.has(path) && !causes.has(path))
+        .slice(0, 2);
+      const dependencies = await Promise.all(intermediates.map(relativeImports));
+      for (const path of dependencies
+        .flat()
+        .filter((path) => !related.has(path))
+        .slice(0, 2))
+        related.add(path);
+    }
+    const paths = [...related].slice(0, 8);
+    return { paths, references: await readReferences(paths) };
+  }
+
+  return {
+    execute: run,
+    fileLines,
+    imports,
+    setupReferences,
+    verificationContext,
+    databaseContractSources,
+    headCommit: sha,
+    canRead: (path: string) => files.has(path),
+  };
 }

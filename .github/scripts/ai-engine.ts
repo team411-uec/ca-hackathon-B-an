@@ -56,8 +56,7 @@ const contextTokens: Record<string, number> = {
 
 function checkDeadline(modelDeadline?: AbortSignal) {
   if (reviewDeadline.aborted) throw new RequestError("レビュー全体の制限時間（80分）に達しました");
-  if (modelDeadline?.aborted)
-    throw new RequestError("モデルの調査・候補生成が制限時間に達しました");
+  if (modelDeadline?.aborted) throw new RequestError("モデル処理が制限時間に達しました");
 }
 
 function waitForTool<T>(result: Promise<T>, modelDeadline?: AbortSignal): Promise<T> {
@@ -79,6 +78,7 @@ async function completion(
     tools?: typeof tools;
     tool_choice?: string;
     response_format?: object;
+    reasoning_effort?: "none";
   },
   modelDeadline?: AbortSignal,
   retry = true,
@@ -148,7 +148,13 @@ async function completion(
   }
 }
 
-type Output = { schema: object; instruction: string; maxTokens?: number };
+type Output = {
+  schema: object;
+  instruction: string;
+  maxTokens?: number;
+  reasoning?: "none";
+  singleRequest?: boolean;
+};
 
 async function finalize(
   model: string,
@@ -161,19 +167,19 @@ async function finalize(
     model,
     messages,
     max_tokens: output ? (output.maxTokens ?? finalTokens) : researchTokens,
+    ...(output?.reasoning === "none" ? { reasoning_effort: "none" as const } : {}),
   };
   if (!output) return completion(payload, modelDeadline);
+  const structured = {
+    ...payload,
+    response_format: {
+      type: "json_schema",
+      json_schema: { name: "review", strict: true, schema: output.schema },
+    },
+  };
+  if (output.singleRequest) return completion(structured, modelDeadline, false);
   try {
-    const result = await completion(
-      {
-        ...payload,
-        response_format: {
-          type: "json_schema",
-          json_schema: { name: "review", strict: true, schema: output.schema },
-        },
-      },
-      modelDeadline,
-    );
+    const result = await completion(structured, modelDeadline);
     if (
       result.finish_reason !== "stop" ||
       result.message.tool_calls?.length ||
@@ -219,16 +225,19 @@ export async function decide(
   );
 }
 
+export const findingFields = {
+  changedLineId: { type: "integer" },
+  path: { type: "string" },
+  trigger: { type: "string" },
+  impact: { type: "string" },
+  impactKind: { type: "string", enum: ["behavior", "test_coverage", "intentional", "unverified"] },
+};
+
 const reportFinding = tool(
   "report_finding",
-  "確認した指摘を途中保存する。GitHubへの投稿は行わない。",
-  {
-    id: { type: "integer" },
-    quote: { type: "string" },
-    trigger: { type: "string" },
-    impact: { type: "string" },
-  },
-  ["id", "quote", "trigger", "impact"],
+  "確認した候補を途中保存する。changedLineId は差分行頭の [数字]、path はそのファイルの相対パス。",
+  findingFields,
+  Object.keys(findingFields),
 );
 
 export type Reference = {
@@ -247,6 +256,7 @@ export async function generate(
   stats = { executed: 0, repeated: 0, researchTruncated: false },
   checkpoint?: (finding: unknown) => { id: number; added: boolean } | undefined,
   modelDeadline?: AbortSignal,
+  limits?: { rounds: number; calls: number; tokens: number; deadline: AbortSignal },
 ): Promise<string> {
   const system = safety + "\n" + instruction;
   const research = output
@@ -299,19 +309,36 @@ export async function generate(
   const available = (contextTokens[model] ?? 262_144) - finalTokens - schemaReserve;
   // Use bytes as a conservative estimate only for content not counted by the provider.
   let used = Buffer.byteLength(JSON.stringify(messages));
-  let budget = 10;
-  for (let round = 0; round < 5 && budget > 0; round++) {
-    if (used + researchTokens >= available) break;
-    const result = await completion(
-      {
-        model,
-        max_tokens: researchTokens,
-        messages,
-        tools: availableTools,
-        tool_choice: "auto",
-      },
-      modelDeadline,
-    );
+  const researchSignal =
+    limits && modelDeadline
+      ? AbortSignal.any([limits.deadline, modelDeadline])
+      : (limits?.deadline ?? modelDeadline);
+  const perResearchTokens = limits?.tokens ?? researchTokens;
+  let budget = limits?.calls ?? 10;
+  for (let round = 0; round < (limits?.rounds ?? 5) && budget > 0; round++) {
+    if (limits?.deadline.aborted) {
+      stats.researchTruncated = true;
+      break;
+    }
+    if (used + perResearchTokens >= available) break;
+    let result: Choice;
+    try {
+      result = await completion(
+        {
+          model,
+          max_tokens: perResearchTokens,
+          messages,
+          tools: availableTools,
+          tool_choice: "auto",
+        },
+        researchSignal,
+      );
+    } catch (error) {
+      if (!limits?.deadline.aborted || modelDeadline?.aborted || reviewDeadline.aborted)
+        throw error;
+      stats.researchTruncated = true;
+      break;
+    }
     // Discard partial research (including unfinished tool calls). Only a
     // complete, separately validated final response may be posted.
     if (output && result.finish_reason === "length") {

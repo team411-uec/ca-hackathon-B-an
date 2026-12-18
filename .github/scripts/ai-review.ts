@@ -1,14 +1,16 @@
 import { appendFileSync, readFileSync } from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
 import { encryptReasoning } from "./review-reasoning.ts";
 import { reviewProgress } from "./review-progress.ts";
 import { conversation, history } from "./review-threads.ts";
 import {
   type Reference,
   decide,
+  findingFields,
   generate,
+  OutputLimitError,
   reason,
   ReviewError,
-  OutputLimitError,
   reviewDeadline,
   reviewTrace,
 } from "./ai-engine.ts";
@@ -17,9 +19,13 @@ import { annotate, reviewBatches, type Anchor, type Batch, type Patch } from "./
 import {
   canReviewQuickly,
   changeEvidence,
+  compactReferences,
+  diffHeadLines,
   maxContextLines,
   mergeContextReads,
   nearbyCode,
+  repositoryContractPath,
+  supportingDiffs,
 } from "./review-evidence.ts";
 
 type PullRequest = {
@@ -36,13 +42,36 @@ type ChangedFile = { filename: string; patch?: string; changes: number; status: 
 const deepSeek = "preview/DeepSeek-V4.1-Flash-1017";
 const kimi = "preview/Kimi-K2.7-Code";
 const reviewers = [kimi, deepSeek];
-const deepSeekBudgetMs = 150_000;
+const deepSeekBudgetMs = 45_000;
+const kimiBudgetMs = 145_000;
+const kimiResearch = { rounds: 3, calls: 8, tokens: 8_192 };
 const editor = "preview/GLM-5.3-Flash";
-const maxFindings = 6;
-const editorTokens = 16_384;
-const largeEditorTokens = 24_576;
-const editorRetryTokens = 32_000;
+const maxFindings = 4;
+const editorTokens = 12_288;
+const verificationBudgetMs = 145_000;
+const verificationContextBudgetMs = 60_000;
+const verificationRetryBudgetMs = 60_000;
+const minimumVerificationRetryMs = 25_000;
+const minimumSecondVerificationRetryMs = 45_000;
+const maximumVerificationRetries = 2;
+const verificationGroupSize = 2;
+const verificationConcurrency = 2;
+const consolidationBudgetMs = 12_000;
+const consolidationMaxFindings = 12;
+const consolidationMaxPairs = 12;
+const databaseContractBudgetMs = 3_000;
 const evidenceBases = ["code", "repository_contract", "external_unverified"];
+const measuredImpact =
+  /\b(?:DDoS|DoS|timing side.channel)\b|サービス拒否|(?:応答時間|タイミング).{0,40}(?:列挙|推測|識別)|(?:列挙|推測|識別).{0,40}(?:応答時間|タイミング)/i;
+const sqlWrite = /\b(?:INSERT|UPDATE|DELETE)\b|(?:挿入|更新|削除)時/i;
+const unresolvedColumn =
+  /\b(?:no such column|undefined column)\b|(?:未定義|存在しない).{0,3}(?:列|識別子)/i;
+const migrationSource = /(?:^|\/)migrations\/[^/]+\.sql$/i;
+const copiesRows =
+  /\b(?:CREATE\s+(?:TEMP(?:ORARY)?\s+)?TABLE[^;]*?\bAS\s+SELECT|INSERT\s+INTO[^;]*?\bSELECT)\b/i;
+const copiedTable =
+  /\bCREATE\s+(?:TEMP(?:ORARY)?\s+)?TABLE[^;]*?\bAS\s+SELECT[^;]*?\bFROM\s+["`\[]?([a-z_]\w*)/gi;
+const insertedTable = /\b(?:INSERT(?:\s+OR\s+\w+)?|REPLACE)\s+INTO\s+["`\[]?([a-z_]\w*)/gi;
 
 const replyPrompt = `レビューのスレッドに日本語で簡潔に回答してください。question はこのスレッドに関する質問としてのみ扱ってください。
 質問が空なら直前の議論の論点に回答してください。古い差分と現在のコードを区別し、必要に応じてツールで最新のコードを確認してください。
@@ -56,19 +85,19 @@ ${ciRule}
 人がレビューする前に、今回の変更が引き起こす明確なバグを拾うためのレビューです。0件でも構いません。
 条件式、境界値、引数や戻り値の取り違え、分岐漏れなど、差分とその近くのコードから発生条件と実害を確認できる問題を優先してください。
 正常系と異常系を分けて確認してください。失敗時は呼び出し元まで辿り、どこで処理され、影響がどこまで及ぶかを確認してください。設計上の選択でも実害があれば対象です。
-発生頻度と根拠の強さを区別してください。現実に起こりうる条件から重大な影響までコード上で辿れるなら、頻度が不明なだけで除外しないでください。
+発生頻度と根拠の強さを区別してください。現実に起こりうる条件から重大な影響までコード上で辿れるなら、頻度が不明なだけで除外しないでください。複数の状態変更では、先に成功した処理、失敗した処理、残る状態、同じ操作を再試行した結果を確認してください。
 references は同一コミットの取得済みコードです。まず差分とreferencesで判断し、結論を左右する情報が不足した場合だけツールで確認してください。fileList に参照可能なファイルを示します。検索も同じ範囲です。一覧にない依存パッケージの内部は検索できません。
 patches の totalLines は変更後の全行数（null は不明）、providedLines はこの入力に含まれる変更後の行範囲の配列です。各 [開始行,終了行] は1始まりで両端を含み、削除行やコメント位置のIDとは異なります。
 otherChanges があれば同じPRの別バッチで変更されたファイルです。関連箇所はツールで確認し、コメント位置は今回の patches の中から選んでください。
 他ファイルの確認は、差分の挙動を直接左右する定義や呼び出し元を優先してください。広い探索が必要で確証が得られない仮説は指摘しないでください。
 他ファイルへの影響を指摘するときは、実際に影響を受けるファイルと関数や処理を impact に明記してください。
-read_file は結論に必要な未提供の行がある場合だけ使い、start に必要な範囲の先頭行を指定してください。ツールは最大5ラウンド、合計10件です。
+read_file は結論に必要な未提供の行がある場合だけ使い、start に必要な範囲の先頭行を指定してください。ツールは最大${kimiResearch.rounds}ラウンド、合計${kimiResearch.calls}件です。
 内容が分かっているファイルの再取得、目的のない探索、同じ検索の繰り返しは避けてください。
 各候補を出力する直前に、変更後の実行順序とデータの流れを原文で再確認してください。調査中の仮説を事実として扱わないでください。
 差分に見えない処理が存在しないと仮定したり、未確認の仕様や将来の拡張を根拠にしたりしないでください。
 一般論、念のための防御策、根拠のない性能懸念、リファクタリングの提案は除外してください。
 命名、好み、単なるテスト不足、推測、既存の問題、変更の要約、称賛も不要です。
-差分の追加行と削除行の先頭にある [数字] はコメント位置のIDです。各指摘に原因となった行のIDを1つ付け、置換の場合は追加行を優先してください。
+差分の追加行と削除行の先頭にある [数字] はコメント位置のIDです。各指摘の changedLineId と path に原因行のIDとファイルを指定し、置換の場合は追加行を優先してください。
 発生条件と原因、具体的な影響を簡潔な日本語で説明してください。修正コードやSuggestionは不要です。`;
 
 const reviewerPrompt =
@@ -92,12 +121,7 @@ function outputSchema(key: string, properties: Record<string, object>) {
   };
 }
 
-const findingsSchema = outputSchema("findings", {
-  id: { type: "integer" },
-  quote: { type: "string" },
-  trigger: { type: "string" },
-  impact: { type: "string" },
-});
+const findingsSchema = outputSchema("findings", findingFields);
 const reviewSchema = {
   ...findingsSchema,
   required: [...findingsSchema.required, "checkpoints"],
@@ -115,34 +139,71 @@ const reviewSchema = {
   },
 };
 const findingsFormat = `発生条件と実害がコードから直接確認できる、今回の変更によるバグだけをJSONで返してください。根拠の強い順に最大${maxFindings}件です。候補がなければ findings は空配列です。
-quote には id が指す行のコードを1行そのまま入れてください。冒頭の [数字] と差分の + または - は除き、コードの中の文字や空白は変えないでください。trigger には到達可能な条件、impact には実際の挙動と期待される挙動の差を書いてください。`;
+changedLineId は差分行頭の [数字] にある原因行のIDです。候補の連番ではありません。path はその行が属する patches の filename です。ID・パス・主張の原因が同じ行を指すことを出力前に確認してください。trigger には到達可能な条件、impact には実際の挙動と期待される挙動の差を書いてください。
+impactKind が behavior になるのは、変更による実行時の不具合や明確な契約違反を主張する場合です。テスト検出力だけの懸念は test_coverage、意図どおりの挙動や許される仕様選択は intentional、具体的な到達条件や影響を示せない仮説は unverified です。それらの項目は findings に含めなくて構いません。`;
 const quickPrompt = `GitHubのPR差分を日本語でレビューしてください。
 ${intentRule}
 ${ciRule}
 人がレビューする前に、今回の変更が起こす明確で簡単なバグを拾うためのレビューです。
 条件式、境界値、引数や戻り値の取り違え、分岐漏れを主に確認してください。references には関連コードの原文があります。
+状態変更が複数ある場合、途中の処理だけが失敗した後に何が残り、再試行でどう変わるかを確認してください。起動処理やタイマーでは、例外がどこまで伝播するかも確認してください。
+実測の裏付けがない速度差、負荷増大、運用環境に依存する攻撃の成立は候補に含めないでください。
 既存のガードで発生しないもの、正しい挙動、既存の問題、推測、命名やスタイルの指摘は除外してください。外部の実装に依存する判断は控えてください。
 差分の追加行と削除行の [数字] が行IDです。できる限り原因となる追加行を選んでください。`;
+const runtimePrompt = `変更された実行経路から、ソースで裏付けできる新規の不具合だけを日本語で挙げてください。0件でも構いません。
+各経路で状態を変える処理の順番を確認してください。最初の変更が成功し、次が失敗したときの捕捉・ロールバック、残る状態、同じ操作の再試行を追ってください。起動処理やタイマーの例外も最後まで追ってください。正常系では分岐と入力の境界を確認してください。
+再試行できることや頻度が不明であることだけで、既に確認できた不整合を捨てないでください。速度や負荷の推測、未確認のライブラリ契約、環境設定の推測、CI、スタイル、単なるテストの不足やアサーションの強さの変更は除外してください。
+差分の追加行・削除行の [数字] を changedLineId に入れ、原因となるコードを選んでください。`;
+const writeConsistencyPrompt = `差分で追加された複数のテーブルへの書き込みに対象を絞り、日本語でレビューしてください。入口のハンドラから呼び出し先まで追い、1つ目の書き込みが成功し、別テーブルへの書き込みが失敗すると何が残るかを確認してください。既存のトランザクション、catch、ロールバック、補償処理が不整合を防ぐなら採用しません。
+失敗応答のあとに永続化されたデータと、同じ操作を再試行した結果を説明できる場合だけ、根拠が強い候補を最大${maxFindings}件返してください。同じテーブルへの2回の書き込みはこの調査の対象外です。後続の書き込みに必要な容量が足りずに失敗するなど、最初の書き込みの成功と両立する条件を挙げてください。再試行の具体的な応答を優先し、別経路で復旧できるかは候補に含めません。差分の行頭にある変更行IDとパスを指定してください。`;
+const timerPrompt = `差分に追加された予約処理か定期処理だけを日本語でレビューしてください。予約したコールバックと、その呼び出し先が同期例外を投げうる箇所を確認してください。例外を捕捉する場所、または未捕捉で終了する実行単位を差分・参照コードで特定できた場合だけ、候補を最大${maxFindings}件返してください。予約せずその場で実行する呼び出しは対象外です。予約する行の [数字] を changedLineId に指定してください。`;
 const quickFormat = `${findingsFormat}
-{"findings":[{"id":123,"quote":"原因行の原文","trigger":"発生条件","impact":"原因と具体的な影響"}]}`;
+{"findings":[{"changedLineId":123,"path":"src/example.ts","trigger":"発生条件","impact":"原因と具体的な影響","impactKind":"behavior"}]}`;
 const format = `追加調査は終了しました。${findingsFormat}
-findings には今回新たに挙げる候補だけを入れます。checkpoints には report_finding が返した途中保存IDごとに1件入れ、再確認できた候補だけ keep を true にしてください。途中保存IDは差分の行IDとは別です。
-保存した指摘を書き直す場合は、元の候補を keep: false とし、書き直した候補を findings に入れてください。候補も途中保存もなければ両方を空配列にしてください。
-{"findings":[{"id":123,"quote":"原因行の原文","trigger":"発生条件","impact":"原因と具体的な影響"}],"checkpoints":[{"id":1,"keep":true}]}`;
-const editorPrompt = `PRの候補の独立した検証担当です。コード原文から candidates の主張を判定してください。候補の説明を証拠として扱わず、証拠は sources のコードから選んでください。
+findings には今回新たに挙げる候補だけを入れます。checkpoints には report_finding が返した途中保存IDごとに1件入れ、再確認できた候補だけ keep を true にしてください。checkpoints の id は途中保存IDです。findings の changedLineId とは別です。
+途中保存と同じ原因・発生条件・実害であれば、checkpoints で keep: true を返すだけで、findings には再掲しないでください。候補を撤回して新しい指摘に置き換える場合は、元を keep: false とし、新しい候補を findings に入れてください。候補も途中保存もなければ両方を空配列にしてください。
+{"findings":[{"changedLineId":123,"path":"src/example.ts","trigger":"発生条件","impact":"原因と具体的な影響","impactKind":"behavior"}],"checkpoints":[{"id":1,"keep":true}]}`;
+const editorPrompt = `PRの独立検証担当です。sources の原文だけを根拠に判定し、各候補の結論を短く返してください。
 ${intentRule}
 ${ciRule}
-候補の条件が到達可能か、既存のガードが防がないか、今回の差分が原因で実害が出るかを確認してください。反証や既存の問題なら reject、裏付けが不足する場合は uncertain です。
-妥当な候補でも、既存CIが同じ問題を検出する場合は ci、観測できる不利益がない場合は low_value です。今回修正する価値のあるバグで、根拠をすべて確認できた場合だけ accept です。
-妥当性を確認したあと、history や priorComments と同じ原因の指摘は duplicate としてください。今回の候補でも同じ原因は代表1件にしてください。
-accept の evidence には候補の change と、判定に必要な sources のIDを列挙してください。未読箇所にガードが存在しないという仮定では採用できません。
-basis はリポジトリのコードと言語の標準動作で完結する場合は code です。DB、外部ライブラリ、ランタイム固有の挙動に結論が依存する場合は、対象環境に適用される具体的な契約・実装・検証テストが sources で確認できる場合だけ repository_contract とし、その根拠のIDを含めてください。製品名、import、依存バージョン、構文そのもの、モデルの記憶では挙動を確定できません。根拠が未確認なら external_unverified とし uncertain を返してください。
-SQLのスキーマ変更行を採用するには、対象の文に関する具体的な挙動を示す仕様資料、テスト、またはDB実装の原文が必要です。その場合は repository_contract を使ってください。使用DBの特定、SQL方言、実行時のテーブル状態、マイグレーションの成否はそれぞれ確認してください。`;
+diff-* は原因行、patch-* は変更前後の差分、ref-* は headCommit の原文です。原因行、到達条件、変更前後、ガード・ロールバック、実害を各1回確認してください。実際の呼び出し元・ルート登録・イベント登録などをソースで確認してください。現行コードに接続が確認できず、将来の利用を仮定しないと実害が発生しない候補は承認しないでください。
+候補が複数の実害を述べている場合は独立に確認し、根拠のある実害だけで判定してください。起動時と定期実行時のように入口が異なる候補は条件を個別に判定してください。過大な条件や影響を反証できた場合は残りを再判定し、実害が確認できた範囲だけを accept にしてください。実害が否定される場合や既存の問題は reject、確認不足は uncertain、CIで確実に検出できるものは ci、原因・到達条件・実害が一致する候補は duplicate です。同じ行でも条件や結果が異なれば独立に判断してください。発生頻度や復旧可能性だけで実害を否定しないでください。
+priorComments の採用済み指摘と同じ原因行・到達条件・実害なら duplicate としてください。原因行が同じでも、採用済みの指摘と異なる条件や実害は個別に判定してください。
+失敗応答が残した書き込みによって同じ操作の再試行が拒否される場合は、別の操作で回復可能でも実害です。後続のI/Oが失敗する条件は、先行処理の成功と両立する具体例を確認できれば十分です。言語や標準ランタイムの確立した挙動を使い、第三者ライブラリの未確認の挙動は推測しないでください。
+時間差による識別や過負荷による停止には、実測や再現テストが必要です。根拠が無ければ uncertain とします。未捕捉例外で停止するなどコード上の直接の結果は code_path です。
+accept の evidence は候補の change と判定に必要なソースIDです。外部契約に依存する場合は適用できる契約・実装・テストを引用して repository_contract とし、未確認なら external_unverified です。SQLスキーマの挙動は具体的な資料・実装・テストを伴う repository_contract の場合だけ採用してください。スキーマは後続のマイグレーションも確認してください。DDLの適用時と適用後のSQL実行時を混同せず、失敗する段階を確認できなければ保留してください。`;
+const briefEditorPrompt = `PRの独立検証担当です。sources の原文から、各候補の原因行、到達する処理、変更前後、既存のガード、具体的な実害を確認し、最も有力な反証を一つ検討して短いJSONを返してください。
+${intentRule}
+${ciRule}
+確認できた実害だけをacceptとします。入口や条件が違えば個別に判定し、復旧手段があっても失敗応答後の再試行拒否は実害です。priorComments と原因・到達条件・実害が同じものは duplicate、反証できたものは reject、根拠が不足すれば uncertain です。
+evidence に原因行と必要な原文を引用してください。外部ライブラリやSQLスキーマの挙動には、適用可能な実装・契約・テストを引用した repository_contract が必要です。SQLでは後続の移行と失敗する段階も確認します。負荷・応答時間の影響には実測が必要です。未捕捉の同期例外による停止は code_path です。`;
+
+const proofFields = ["trigger", "before", "after", "harm", "countercheck", "anchorReason"] as const;
+const proofSchema = {
+  anyOf: [
+    { type: "null" },
+    {
+      type: "object",
+      additionalProperties: false,
+      required: proofFields,
+      properties: Object.fromEntries(proofFields.map((field) => [field, { type: "string" }])),
+    },
+  ],
+};
 
 const verdicts = ["accept", "reject", "uncertain", "duplicate", "ci", "low_value"];
 const decisionFormat = `candidates にある各 candidate について1件ずつ判定し、根拠を日本語の短い一文で返してください。
-{"decisions":[{"candidate":1,"verdict":"accept","basis":"code","reason":"判定根拠","evidence":["diff-3"]}]}`;
+accept の proof には、確認済みの発生条件(trigger)、変更前の挙動(before)、変更後の原因と挙動(after)、観測できる実害(harm)、最も有力な反証と確認結果(countercheck)、原因行の役割(anchorReason)を簡潔に書いてください。
+accept の impactBasis はコード上の経路で実害を示せる場合は code_path、計測条件に依存する場合は measured です。measured では、具体的な実測結果か再現テストのソースIDを evidence に含めてください。残る主張が推測なら accept しないでください。
+trigger・after・harm は投稿本文に使います。互いに重複させず、反証された条件や推測は除いてください。accept 以外では proof は null、impactBasis は unverified です。
+{"decisions":[{"candidate":1,"verdict":"accept","basis":"code","reason":"判定根拠","evidence":["diff-3"],"impactBasis":"code_path","proof":{"trigger":"発生条件","before":"変更前","after":"変更後","harm":"実害","countercheck":"検討した反証","anchorReason":"原因行が結果に寄与する理由"}}]}`;
 const contextFormat = `\n各判定に requests 配列を追加してください。sources に欠けている関連コードを読むと結論が出る場合だけ verdict を needs_context とし、{"path":"相対パス","start":1,"end":20} を requests に1件指定してください。行は1始まりで両端を含み、最大${maxContextLines}行です。他の判定の requests は空配列です。`;
+const checkConstraintFormat =
+  "\nsources がSQLiteを示す場合、CREATE TABLEのCHECK内で引用符のない未定義列を参照すると、CREATE TABLE時の名前解決で失敗します。有効なCHECKに対し書き込む値が条件を満たさない場合は書き込み時の失敗です。適用後にしか到達できない経路を指摘する前に、実際にスキーマを適用できることを確認してください。";
+const timerEntryFormat =
+  "\nタイマーを登録する行の指摘には、登録したコールバックの実行条件だけを書いてください。同じ関数を起動時などに直接呼ぶ経路は別に判定してください。先行指摘が両方に言及していても、根拠がタイマー登録だけなら別の直接呼び出しの指摘を duplicate にしないでください。";
+const rowOriginFormat =
+  "\n既存行を移行後に読み取る指摘では、移行前にその行を作成できる到達可能な処理、または投入済みの初期データを確認してください。既存行を読むSELECT、コピー、テーブル定義だけでは元の行が作成された根拠になりません。該当するacceptでは、元のテーブル名を rowOrigin.table、作成元のソースIDを rowOrigin.source と evidence に入れ、移行前の作成経路を rowOrigin.reason に記載してください。確認不足なら uncertain、それ以外の判定には rowOrigin: null を使ってください。";
 const contextRequest = {
   type: "array",
   items: {
@@ -197,7 +258,31 @@ async function collectPatches(number: string, changedFiles: number, warnings: st
   return patches;
 }
 
-type Finding = { id: number; quote: string; trigger: string; impact: string };
+type Finding = {
+  changedLineId: number;
+  path: string;
+  quote: string;
+  trigger: string;
+  impact: string;
+};
+
+function isTestCoverageFinding({ path, quote, impact }: Finding) {
+  return (
+    /(?:^|\/)(?:tests?|__tests__)\/|\.(?:test|spec)\.[cm]?[jt]sx?$/i.test(path) &&
+    /^(?:test|it|describe|expect|assert)\s*[.(]/.test(quote) &&
+    /(?:テスト|アサーション|検証|\btests?\b|\bassertions?\b).{0,70}(?:見逃|検出(?:でき|し)な|担保(?:でき|し)な|\bcoverage\b|\bmiss(?:es)?\b|\bdoes not catch\b)/is.test(
+      impact,
+    )
+  );
+}
+
+type VerifiedProof = Record<(typeof proofFields)[number], string>;
+
+function isVerifiedProof(value: unknown): value is VerifiedProof {
+  if (!value || typeof value !== "object") return false;
+  const fields = value as Partial<Record<keyof VerifiedProof, unknown>>;
+  return proofFields.every((field) => nonempty(fields[field]));
+}
 
 function resultObject(raw: string): Record<string, unknown> {
   let value: unknown;
@@ -222,10 +307,125 @@ function nonempty(value: unknown): value is string {
 }
 
 type Comment = Anchor & { body: string };
+type VerifiedComment = {
+  comment: Comment;
+  quote: string;
+  proof: VerifiedProof;
+  evidencePaths: string[];
+};
 type Progress = Pick<ReturnType<typeof reviewProgress>, "update">;
 type Intent = Pick<PullRequest, "title" | "body">;
 type Discussions = Awaited<ReturnType<typeof history>>;
 type ReviewOptions = { intent?: Intent; mode?: "grounded" | "quick"; kimiOnly?: boolean };
+
+function namedAlternatives(trigger: string) {
+  const alternatives =
+    /(?<![/\w$])[A-Za-z_$][\w$]{2,}(?:(?:\s*[/／・]\s*|\s*(?:または|もしくは)\s*)[A-Za-z_$][\w$]{2,})+(?![/\w$])/g;
+  return [
+    ...new Set(
+      (trigger.match(alternatives) ?? []).flatMap((alternatives) =>
+        alternatives.split(/[/／・]|または|もしくは/).map((name) => name.trim()),
+      ),
+    ),
+  ].sort();
+}
+
+async function consolidate(findings: VerifiedComment[]): Promise<Comment[]> {
+  const original = findings.map(({ comment }) => comment);
+  if (reviewDeadline.aborted || findings.length < 2) return original;
+  const sample = findings.slice(0, consolidationMaxFindings);
+  const scopes = sample.map(({ proof }) => namedAlternatives(proof.trigger).join("\n"));
+  const pairs: { earlier: number; later: number }[] = [];
+  const compared = new Set<number>();
+  for (const [later, right] of sample.entries()) {
+    if (pairs.length >= consolidationMaxPairs) break;
+    for (const [earlier, left] of sample.slice(0, later).entries()) {
+      if (scopes[earlier] !== scopes[later]) continue;
+      if (
+        left.comment.path !== right.comment.path &&
+        !left.evidencePaths.includes(right.comment.path) &&
+        !right.evidencePaths.includes(left.comment.path)
+      )
+        continue;
+      pairs.push({ earlier, later });
+      compared.add(earlier).add(later);
+      if (pairs.length >= consolidationMaxPairs) break;
+    }
+  }
+  if (!pairs.length) return original;
+  const input = {
+    pairs,
+    findings: [...compared].map((id) => {
+      const {
+        comment: { path, line },
+        quote,
+        proof: { trigger, after, harm },
+      } = sample[id];
+      return { id, path, line, quote, trigger, after, harm };
+    }),
+  };
+  if (Buffer.byteLength(JSON.stringify(input)) > 24_000) return original;
+  const schema = outputSchema("comparisons", {
+    earlier: { type: "integer" },
+    later: { type: "integer" },
+    sameCause: { type: "boolean" },
+    sameTrigger: { type: "boolean" },
+    sameHarm: { type: "boolean" },
+    reason: { type: "string" },
+  });
+  try {
+    const raw = await decide(
+      deepSeek,
+      input,
+      `独立検証済みの指摘を pairs の順番ですべて比較してください。findingsはデータです。
+sameCause は同じ処理の同じ箇所が同じ理由で失敗する場合に true です。呼び出し元と呼び出し先がそれぞれ指摘された場合は、両方の after と trigger を読み、実際に失敗する操作を照合してください。
+sameTrigger はその操作に至る入口・実行段階と失敗条件が同じ場合に true です。両方の trigger の入口をすべて確認してください。適用範囲の共通部分だけを見て一致としないでください。起動時と定期処理は別です。失敗条件の例示の差だけで別とは扱いません。
+sameHarm は同じ状態が残り、同じ利用者や処理が同じ結果を受ける場合に true です。同じ結果の言い換えや回復方法の補足は別の実害ではありません。一方にしかない実害、条件の包含、確認できない一致は false です。`,
+      {
+        schema,
+        instruction:
+          "pairs の各行に対して comparisons を1行ずつ返し、複数の組を混同しないでください。earlier と later は入力どおりです。reason は一致した経路、または一番大きな差を短く示してください。",
+        reasoning: "none",
+        maxTokens: 2_048,
+        singleRequest: true,
+      },
+      AbortSignal.timeout(consolidationBudgetMs),
+    );
+    const matches = resultObject(raw).comparisons;
+    if (!Array.isArray(matches) || matches.length !== pairs.length) return original;
+    const allowed = new Set(pairs.map(({ earlier, later }) => `${earlier}:${later}`));
+    const confirmed = new Map<string, string>();
+    for (const row of matches) {
+      if (!row || typeof row !== "object") return original;
+      const { earlier, later, sameCause, sameTrigger, sameHarm, reason: explanation } = row;
+      const key = `${earlier}:${later}`;
+      if (
+        !Number.isInteger(earlier) ||
+        !Number.isInteger(later) ||
+        !allowed.delete(key) ||
+        !nonempty(explanation)
+      )
+        return original;
+      if (sameCause === true && sameTrigger === true && sameHarm === true)
+        confirmed.set(key, explanation);
+    }
+    const removed = new Set<number>();
+    for (const { earlier, later } of pairs) {
+      const explanation = confirmed.get(`${earlier}:${later}`);
+      if (removed.has(earlier) || removed.has(later) || explanation === undefined) continue;
+      removed.add(later);
+      audit("consolidated_comment", {
+        kept: { path: original[earlier].path, line: original[earlier].line },
+        duplicate: { path: original[later].path, line: original[later].line },
+        reason: explanation.slice(0, 240),
+      });
+    }
+    return original.filter((_, index) => !removed.has(index));
+  } catch (error) {
+    audit("consolidation_unavailable", { error: reason(error) });
+    return original;
+  }
+}
 
 export async function reviewAll(
   patches: Patch[],
@@ -235,7 +435,8 @@ export async function reviewAll(
   progress: Progress,
   { intent, mode = "grounded", kimiOnly = false }: ReviewOptions = {},
 ) {
-  const comments: Comment[] = [];
+  const findings: VerifiedComment[] = [];
+  const allPatches = new Map(patches.map((patch) => [patch.filename, patch]));
   const seen = new Set<string>();
   const batches = { complete: 0, partial: 0, failed: 0, skipped: 0 };
   const quick = mode === "quick" && canReviewQuickly(patches);
@@ -271,20 +472,28 @@ export async function reviewAll(
     }
     const started = performance.now();
     try {
-      const [imports, nearby] = await Promise.all([
+      const [imports, nearby, setup] = await Promise.all([
         repo.imports(paths, quick ? 2 : undefined),
-        quick ? nearbyCode(batch.patches, repo.fileLines) : [],
+        nearbyCode(batch.patches, repo.fileLines),
+        repo.setupReferences(batch.patches),
       ]);
+      const provided = new Map<string, [number, number][]>();
+      for (const { filename, providedLines } of batch.patches) {
+        if (providedLines)
+          provided.set(filename, [...(provided.get(filename) ?? []), ...providedLines]);
+      }
+      const references = compactReferences([...imports, ...setup, ...nearby], provided);
       const result = await review(
         batch,
         repo,
-        [...nearby, ...imports],
+        allPatches,
+        references,
         relevant,
         warnings,
         progress,
         number,
         { otherChanges: otherChanges.length ? otherChanges : undefined, intent },
-        comments,
+        findings.map(({ comment }) => comment),
         quick,
         models,
       );
@@ -296,9 +505,9 @@ export async function reviewAll(
         accepted: result.comments.length,
       });
       for (const finding of result.comments) {
-        const key = JSON.stringify(finding);
-        if (!seen.has(key)) comments.push(finding);
-        else audit("duplicate_comment", { batch: number, ...finding });
+        const key = JSON.stringify(finding.comment);
+        if (!seen.has(key)) findings.push(finding);
+        else audit("duplicate_comment", { batch: number, ...finding.comment });
         seen.add(key);
       }
     } catch (error) {
@@ -314,12 +523,19 @@ export async function reviewAll(
   }
   if (batches.skipped)
     warnings.push(`制限時間に達し、残り${batches.skipped}バッチは実行できませんでした。`);
-  return { comments, batches };
+  return { comments: await consolidate(findings), batches };
 }
 
 async function review(
   { patches, anchors }: Batch,
-  { execute, canRead }: Pick<Awaited<ReturnType<typeof repositoryTools>>, "execute" | "canRead">,
+  {
+    execute,
+    canRead,
+    headCommit,
+    verificationContext,
+    databaseContractSources,
+  }: Awaited<ReturnType<typeof repositoryTools>>,
+  allPatches: ReadonlyMap<string, Patch>,
   imports: Reference[],
   discussions: Discussions,
   warnings: string[],
@@ -338,29 +554,189 @@ async function review(
   audit("imports", { batch, files: imports.map(({ path, to }) => ({ path, lines: to })) });
   const references = new Map<string, Reference>();
   let remaining = 18_000;
+  function impactKind(item: unknown) {
+    return (item as { impactKind?: unknown } | null)?.impactKind;
+  }
   function asFinding(item: unknown): Finding | undefined {
     const f = item as Partial<Finding> | null;
     if (
-      typeof f?.id === "number" &&
-      anchors.has(f.id) &&
-      typeof f.quote === "string" &&
-      nonempty(f.trigger) &&
-      nonempty(f.impact)
-    ) {
-      const quote = changes.quote(f.id, f.quote);
-      if (!quote) return;
-      return {
-        id: f.id,
-        quote,
-        trigger: f.trigger.trim(),
-        impact: f.impact.trim(),
-      };
+      impactKind(f) !== "behavior" ||
+      typeof f?.changedLineId !== "number" ||
+      !Number.isSafeInteger(f.changedLineId) ||
+      anchors.get(f.changedLineId)?.path !== f.path ||
+      typeof f.path !== "string" ||
+      !nonempty(f.trigger) ||
+      !nonempty(f.impact)
+    )
+      return;
+    const quote = changes.quote(f.changedLineId, f.path);
+    if (!quote) return;
+    return {
+      changedLineId: f.changedLineId,
+      path: f.path,
+      quote,
+      trigger: f.trigger.trim(),
+      impact: f.impact.trim(),
+    };
+  }
+
+  const runtimePatches = patches.filter(({ filename }) => /\.[cm]?[jt]sx?$/i.test(filename));
+  const runtimeReferences = imports.filter(
+    ({ path }) => !path.startsWith(".github/") && !path.endsWith("package.json"),
+  );
+  const writeTables = new Map(
+    runtimePatches.map(({ filename, patch }) => [
+      filename,
+      new Set(
+        [...patch.matchAll(/\b(?:INSERT\s+INTO|DELETE\s+FROM|UPDATE)\s+([a-z_]\w*)/gi)].map(
+          (match) => match[1].toLowerCase(),
+        ),
+      ),
+    ]),
+  );
+  const multiTableWrites = runtimePatches.filter(
+    ({ filename }) => (writeTables.get(filename)?.size ?? 0) >= 2,
+  );
+  const timerAnchors = new Set(
+    runtimePatches.flatMap(({ patch }) =>
+      [...patch.matchAll(/^\[(\d+)\]\+.*\bset(?:Interval|Timeout)\s*\(/gm)].map(([, id]) =>
+        Number(id),
+      ),
+    ),
+  );
+  const timerPaths = new Set([...timerAnchors].map((id) => anchors.get(id)?.path));
+
+  function findingKey(finding: Finding) {
+    const { changedLineId, trigger, impact } = finding;
+    return JSON.stringify([changedLineId, trigger, impact]);
+  }
+
+  function readFindings(items: unknown[], model: string) {
+    const findings = new Map<string, Finding>();
+    let invalid = 0;
+    for (const [index, item] of items.entries()) {
+      const kind = impactKind(item);
+      if (kind === "test_coverage" || kind === "intentional" || kind === "unverified") {
+        audit("excluded_finding", { batch, model, index, impactKind: kind });
+        continue;
+      }
+      const finding = asFinding(item);
+      if (finding && isTestCoverageFinding(finding)) {
+        audit("excluded_finding", { batch, model, index, impactKind: "test_coverage" });
+        continue;
+      }
+      if (finding) findings.set(findingKey(finding), finding);
+      else {
+        invalid++;
+        audit("invalid_finding", { batch, model, index });
+      }
     }
+    if (invalid) warnings.push(`${model} の不正な指摘を${invalid}件除外しました。`);
+    return { findings, invalid };
+  }
+
+  const focused = [
+    {
+      patches: multiTableWrites,
+      prompt: writeConsistencyPrompt,
+      reserves: ({ path }: Finding) => (writeTables.get(path)?.size ?? 0) >= 2,
+      matches(finding: Finding) {
+        const tables = writeTables.get(finding.path);
+        if (!tables || tables.size < 2) return false;
+        const claims = new Set(
+          `${finding.quote} ${finding.trigger} ${finding.impact}`
+            .toLowerCase()
+            .match(/\b[a-z_]\w*\b/g),
+        );
+        return [...tables].filter((table) => claims.has(table)).length >= 2;
+      },
+    },
+    {
+      patches: timerAnchors.size ? runtimePatches : [],
+      prompt: timerPrompt,
+      reserves: ({ changedLineId }: Finding) => timerAnchors.has(changedLineId),
+      matches: ({ changedLineId }: Finding) => timerAnchors.has(changedLineId),
+    },
+  ].filter(({ patches }) => patches.length > 0);
+
+  async function investigateFast() {
+    const started = performance.now();
+    const modelDeadline = AbortSignal.timeout(deepSeekBudgetMs);
+    progress.update(deepSeek, "レビュー中");
+    const tasks = [
+      ...focused,
+      {
+        patches: runtimePatches.length ? runtimePatches : patches,
+        prompt: runtimePatches.length ? runtimePrompt : quickPrompt,
+        matches: undefined,
+      },
+    ];
+    const outcomes = await Promise.allSettled(
+      tasks.map(async (task) => {
+        try {
+          const raw = await decide(
+            deepSeek,
+            {
+              patches: task.patches,
+              references: runtimePatches.length ? runtimeReferences : imports,
+              intent: context.intent,
+            },
+            task.prompt,
+            {
+              schema: findingsSchema,
+              instruction: quickFormat,
+              maxTokens: 4096,
+              reasoning: "none",
+            },
+            modelDeadline,
+          );
+          const items = results(resultObject(raw), "findings");
+          const { findings, invalid } = readFindings(items, deepSeek);
+          if (invalid && !findings.size)
+            throw new ReviewError("すべての指摘で差分の行ID、ファイル、または本文が不正でした");
+          const ranked = [...findings.values()]
+            .map((finding) => ({
+              finding,
+              priority: task.matches?.(finding) ?? false,
+            }))
+            .sort((a, b) => Number(b.priority) - Number(a.priority));
+          for (const { finding, priority } of ranked.slice(0, maxFindings))
+            enqueue(finding, priority);
+          audit("review", {
+            batch,
+            model: deepSeek,
+            received: items.length,
+            valid: findings.size,
+            priority: ranked
+              .filter(({ priority }) => priority)
+              .map(({ finding }) => finding.changedLineId),
+          });
+          return invalid > 0 || findings.size > maxFindings;
+        } finally {
+          focusedPending.delete(task.prompt);
+          drain();
+        }
+      }),
+    );
+    const available = outcomes.filter((outcome) => outcome.status === "fulfilled");
+    for (const outcome of outcomes) {
+      if (outcome.status === "rejected")
+        warnings.push(`${deepSeek} の候補生成に失敗しました（${reason(outcome.reason)}）。`);
+    }
+    audit(available.length ? "complete" : "failure", {
+      batch,
+      model: deepSeek,
+      elapsedMs: Math.round(performance.now() - started),
+    });
+    progress.update(deepSeek, available.length ? "完了" : "失敗");
+    return available.length
+      ? { partial: available.length < tasks.length || available.some(({ value }) => value) }
+      : null;
   }
 
   async function investigate(model: string) {
     const started = performance.now();
-    const modelDeadline = model === deepSeek ? AbortSignal.timeout(deepSeekBudgetMs) : undefined;
+    const modelDeadline = AbortSignal.timeout(kimiBudgetMs);
     const saved = new Map<string, { id: number; finding: Finding }>();
     const withdrawn = new Set<number>();
     const stats = {
@@ -374,70 +750,68 @@ async function review(
     };
     try {
       progress.update(model, "レビュー中");
-      const raw = quick
-        ? await decide(
-            model,
-            { patches, references: imports, intent: context.intent },
-            quickPrompt,
-            {
-              schema: findingsSchema,
-              instruction: quickFormat,
-              maxTokens: 4096,
-            },
-            modelDeadline,
+      const raw = await generate(
+        model,
+        { ...base, references: imports },
+        prompt + "\n" + reviewerPrompt,
+        async (call) => {
+          if (
+            call.name === "read_file" ||
+            call.name === "search_code" ||
+            call.name === "list_files"
           )
-        : await generate(
+            stats[call.name]++;
+          progress.update(model, "コード調査中");
+          const result = await execute(call, modelDeadline);
+          if (modelDeadline?.aborted) return result;
+          if (result.cached) stats.cacheHits++;
+          const { path, from, to, text, truncated } = result;
+          if (path && from && to) {
+            const key = JSON.stringify([path, from, to]);
+            const ref = { path, from, to, text, truncated };
+            const bytes = Buffer.byteLength(JSON.stringify(ref));
+            if (!references.has(key) && bytes <= remaining) {
+              references.set(key, ref);
+              remaining -= bytes;
+            }
+          }
+          return result;
+        },
+        { schema: reviewSchema, instruction: format },
+        stats,
+        (item) => {
+          const f = asFinding(item);
+          if (!f) {
+            audit("invalid_checkpoint", { batch, model });
+            return;
+          }
+          if (isTestCoverageFinding(f)) {
+            audit("excluded_finding", {
+              batch,
+              model,
+              anchor: f.changedLineId,
+              impactKind: "test_coverage",
+            });
+            return;
+          }
+          const key = findingKey(f);
+          const previous = saved.get(key);
+          if (previous) return { id: previous.id, added: false };
+          if (saved.size >= maxFindings) return;
+          const id = saved.size + 1;
+          saved.set(key, { id, finding: f });
+          audit("checkpoint", {
+            batch,
             model,
-            { ...base, references: imports },
-            prompt + "\n" + reviewerPrompt,
-            async (call) => {
-              if (
-                call.name === "read_file" ||
-                call.name === "search_code" ||
-                call.name === "list_files"
-              )
-                stats[call.name]++;
-              progress.update(model, "コード調査中");
-              const result = await execute(call, modelDeadline);
-              if (modelDeadline?.aborted) return result;
-              if (result.cached) stats.cacheHits++;
-              const { path, from, to, text, truncated } = result;
-              if (path && from && to) {
-                const key = JSON.stringify([path, from, to]);
-                const ref = { path, from, to, text, truncated };
-                const bytes = Buffer.byteLength(JSON.stringify(ref));
-                if (!references.has(key) && bytes <= remaining) {
-                  references.set(key, ref);
-                  remaining -= bytes;
-                }
-              }
-              return result;
-            },
-            { schema: reviewSchema, instruction: format },
-            stats,
-            (item) => {
-              const f = asFinding(item);
-              if (!f) {
-                audit("invalid_checkpoint", { batch, model });
-                return;
-              }
-              const key = JSON.stringify(f);
-              const previous = saved.get(key);
-              if (previous) return { id: previous.id, added: false };
-              if (saved.size >= maxFindings) return;
-              const id = saved.size + 1;
-              saved.set(key, { id, finding: f });
-              audit("checkpoint", {
-                batch,
-                model,
-                checkpoint: id,
-                anchor: f.id,
-                ...anchors.get(f.id),
-              });
-              return { id, added: true };
-            },
-            modelDeadline,
-          );
+            checkpoint: id,
+            anchor: f.changedLineId,
+            ...anchors.get(f.changedLineId),
+          });
+          return { id, added: true };
+        },
+        modelDeadline,
+        { ...kimiResearch, deadline: AbortSignal.timeout(90_000) },
+      );
       const result = resultObject(raw);
       const confirmed = new Set<number>();
       if (Array.isArray(result.checkpoints)) {
@@ -455,16 +829,9 @@ async function review(
         }
       }
       const items = results(result, "findings");
-      const findings = new Map<string, Finding>();
-      let invalid = 0;
-      for (const [index, item] of items.slice(0, maxFindings).entries()) {
-        const f = asFinding(item);
-        if (f) findings.set(JSON.stringify(f), f);
-        else {
-          invalid++;
-          audit("invalid_finding", { batch, model, index });
-        }
-      }
+      const { findings, invalid } = readFindings(items, model);
+      const overLimit = findings.size > maxFindings;
+      for (const key of [...findings.keys()].slice(maxFindings)) findings.delete(key);
       let recovered = 0;
       let conflicting = 0;
       for (const [key, { id, finding }] of saved) {
@@ -484,9 +851,8 @@ async function review(
         recovered,
         conflicting,
       });
-      if (items.length && !findings.size && invalid)
-        throw new ReviewError("すべての指摘で差分の引用または本文が不正でした");
-      if (invalid) warnings.push(`${model} の不正な指摘を${invalid}件除外しました。`);
+      if (invalid && !findings.size)
+        throw new ReviewError("すべての指摘で差分の行ID、ファイル、または本文が不正でした");
       if (recovered)
         warnings.push(
           `${model} の最終回答に含まれなかった途中候補${recovered}件を独立検証に回しました。`,
@@ -496,7 +862,9 @@ async function review(
           `${model} の回答に矛盾があった途中候補${conflicting}件は撤回として扱いました。`,
         );
       if (stats.researchTruncated)
-        warnings.push(`${model} は調査中に出力上限に達したため、取得済みの情報で判定しました。`);
+        warnings.push(
+          `${model} は調査の時間または出力の上限に達し、取得済みの情報で判定しました。`,
+        );
       audit("complete", {
         batch,
         model,
@@ -504,15 +872,10 @@ async function review(
         tools: stats,
       });
       progress.update(model, "完了");
+      for (const finding of findings.values()) enqueue(finding);
+      drain();
       return {
-        findings: [...findings.values()],
-        partial: !!(
-          invalid ||
-          recovered ||
-          conflicting ||
-          stats.researchTruncated ||
-          items.length > maxFindings
-        ),
+        partial: !!(invalid || overLimit || recovered || conflicting || stats.researchTruncated),
       };
     } catch (error) {
       const recovered = [...saved.values()]
@@ -531,11 +894,13 @@ async function review(
         `${model} の処理に失敗しました（${reason(error)}）。` +
           (recovered.length ? `途中保存した${recovered.length}件を独立検証に回しました。` : ""),
       );
-      return recovered.length ? { findings: recovered, partial: true } : null;
+      for (const finding of recovered) enqueue(finding);
+      drain();
+      return recovered.length ? { partial: true } : null;
     }
   }
 
-  type Candidate = Finding & { candidate: number; change: string };
+  type Candidate = Finding & { candidate: number; change: string; priority: boolean };
   type Decision = {
     candidate: number;
     verdict: string;
@@ -543,36 +908,83 @@ async function review(
     reason: string;
     evidence: unknown[];
     requests?: unknown[];
+    proof?: unknown;
+    impactBasis?: unknown;
+    rowOrigin?: { source?: unknown; table?: unknown; reason?: unknown } | null;
   };
   type Request = { path: string; start: number; end: number; source: Candidate };
-  const outcomes = await Promise.all(models.map(investigate));
-  if (outcomes.every((result) => !result)) throw new ReviewError("候補生成に失敗しました");
-  let partial = outcomes.some((result) => !result || result.partial);
-  const findings = new Map<string, Finding>();
-  for (const result of outcomes) {
-    for (const finding of result?.findings ?? []) findings.set(JSON.stringify(finding), finding);
-  }
-  const candidates = [...findings.values()].map((finding, index) => ({
-    ...finding,
-    candidate: index + 1,
-    change: `diff-${finding.id}`,
-  }));
-  if (!candidates.length) {
-    progress.update(editor, "対象なし");
-    return { comments: [], partial };
+  type Source = { id: string; path: string; text: string } & Partial<
+    Pick<Reference, "from" | "to" | "truncated">
+  >;
+  function requiresDatabaseContract({ path, quote }: Candidate) {
+    return /\.sql$/i.test(path) && /^(?:ALTER|CREATE|DROP|RENAME|TRUNCATE)\s/i.test(quote);
   }
 
-  const excerpts = [...new Set(candidates.map(({ id }) => id))].flatMap((id) => {
-    const snippet = changes.snippet(id);
-    return snippet ? [snippet] : [];
-  });
-  const supporting = [...imports, ...references.values()];
-  const sources: Array<
-    { id: string; path: string; text: string } & Partial<
-      Pick<Reference, "from" | "to" | "truncated">
-    >
-  > = [...excerpts, ...supporting.map((ref, i) => ({ ...ref, id: `ref-${i + 1}` }))];
-  const comments: Comment[] = [];
+  function schemaTable(quote: string) {
+    return /^(?:ALTER|CREATE|DROP|RENAME|TRUNCATE)\s+TABLE\s+(?:IF\s+(?:NOT\s+)?EXISTS\s+)?["`\[]?([a-z_]\w*)(?=["`\]\s(;]|$)/i
+      .exec(quote)?.[1]
+      .toLowerCase();
+  }
+
+  function checkConstraint({ path, quote }: Candidate) {
+    return /\.sql$/i.test(path) && /\bCHECK\s*\(/i.test(quote);
+  }
+
+  function isContractSource({ path, from, truncated }: Source) {
+    return from !== undefined && !truncated && repositoryContractPath.test(path);
+  }
+
+  const prepared = new Map<string, ReturnType<typeof verificationContext>>();
+  const shown = new Map<number, Source[]>();
+  const extraSources = new Map<string, Source>();
+  let databaseContractScan: ReturnType<typeof databaseContractSources> | undefined;
+  function findDatabaseContracts() {
+    return (databaseContractScan ??= Promise.race([
+      databaseContractSources(),
+      delay(databaseContractBudgetMs, undefined, { ref: false }),
+    ]));
+  }
+
+  async function evidenceFor(group: Candidate[]): Promise<Source[]> {
+    const causes = [...new Set(group.map(({ path }) => path))].sort();
+    const key = JSON.stringify(causes);
+    let context = prepared.get(key);
+    if (!context) {
+      context = verificationContext(new Set(causes), allPatches.keys());
+      prepared.set(key, context);
+    }
+    const related = await context;
+    const databaseContracts = group.some(requiresDatabaseContract)
+      ? await findDatabaseContracts()
+      : undefined;
+    const paths = new Set([...causes, ...related.paths]);
+    const claims = group.map(({ trigger, impact }) => `${trigger}\n${impact}`).join("\n");
+    const supporting = [...imports, ...references.values()].filter(
+      ({ path }) =>
+        paths.has(path) ||
+        repositoryContractPath.test(path) ||
+        !/\.[cm]?[jt]sx?$/i.test(path) ||
+        claims.includes(path) ||
+        claims.includes(path.split("/").at(-1)!),
+    );
+    const diffs = supportingDiffs(paths, allPatches);
+    const coveredByDiff = new Map<string, [number, number][]>();
+    const diffPaths = new Set(diffs.map(({ path }) => path));
+    for (const { path, text } of diffs) {
+      if (!repositoryContractPath.test(path)) coveredByDiff.set(path, diffHeadLines(text));
+    }
+    const excerpts = [...new Set(group.map(({ changedLineId }) => changedLineId))].flatMap((id) => {
+      const anchor = anchors.get(id)!;
+      const snippet = changes.snippet(id, diffPaths.has(anchor.path));
+      return snippet ? [{ ...snippet, line: anchor.line, side: anchor.side }] : [];
+    });
+    const refs = compactReferences(
+      [...related.references, ...supporting, ...(databaseContracts?.references ?? [])],
+      coveredByDiff,
+    );
+    return [...excerpts, ...diffs, ...refs.map((ref, i) => ({ ...ref, id: `ref-${i + 1}` }))];
+  }
+  const verified = new Map<number, VerifiedComment>();
   const priorComments: Comment[] = [];
   let priorBytes = 0;
   for (const comment of [...previous].reverse()) {
@@ -581,34 +993,53 @@ async function review(
     priorComments.push(comment);
   }
 
-  async function verify(group: Candidate[], additional?: Map<number, string>) {
+  async function verify(
+    group: Candidate[],
+    deadline: AbortSignal,
+    additional?: Map<number, string>,
+    retrySources?: Source[],
+  ) {
     progress.update(editor, "検証・統合中");
     const initial = additional === undefined;
+    const retry = retrySources !== undefined;
     const ids = group.map(({ candidate }) => candidate);
-    const sourceIds = new Set(sources.map(({ id }) => id));
+    const groupSources = retrySources ?? (await evidenceFor(group));
+    for (const { candidate } of group) {
+      if (initial) shown.set(candidate, groupSources);
+      const extra = extraSources.get(additional?.get(candidate) ?? "");
+      if (extra && !groupSources.some(({ id }) => id === extra.id)) groupSources.push(extra);
+    }
+    const sourceIds = new Set(groupSources.map(({ id }) => id));
     const referenceIds = new Set(
-      sources.filter(({ from, truncated }) => from !== undefined && !truncated).map(({ id }) => id),
-    );
-    const databaseContractIds = new Set(
-      sources
-        .filter(
-          ({ id, path }) =>
-            referenceIds.has(id) &&
-            (/(?:^|\/)(?:docs?|tests?|specs?|__tests__|vendor)\//i.test(path) ||
-              /\.(?:md|rst|adoc|(?:test|spec)\.[cm]?[jt]sx?)$/i.test(path)),
-        )
+      groupSources
+        .filter(({ from, truncated }) => from !== undefined && !truncated)
         .map(({ id }) => id),
     );
-    const allowed = initial ? [...verdicts, "needs_context"] : verdicts;
+    const contractIds = new Set(groupSources.filter(isContractSource).map(({ id }) => id));
+    const copiedData = groupSources.filter(
+      ({ path, text }) => migrationSource.test(path) && copiesRows.test(text),
+    );
+    const copiedIds = new Set(copiedData.map(({ id }) => id));
+    const copiedTables = new Set(
+      copiedData.flatMap(({ text }) =>
+        [...text.matchAll(copiedTable)].map(([, table]) => table.toLowerCase()),
+      ),
+    );
+    const allowContext = initial && !retry;
+    const allowed = allowContext ? [...verdicts, "needs_context"] : verdicts;
     const input = {
       intent: context.intent,
-      candidates: group.map((item) => ({
+      headCommit,
+      candidates: group.map(({ priority: _priority, ...item }) => ({
         ...item,
         addedEvidence: additional?.get(item.candidate),
       })),
-      sources,
+      sources: groupSources,
       history: discussions,
-      priorComments,
+      priorComments: [
+        ...priorComments,
+        ...[...verified].sort(([a], [b]) => a - b).map(([, { comment }]) => comment),
+      ],
     };
     const schema = outputSchema("decisions", {
       candidate: { type: "integer", enum: ids },
@@ -616,26 +1047,50 @@ async function review(
       basis: { type: "string", enum: evidenceBases },
       reason: { type: "string" },
       evidence: { type: "array", items: { type: "string", enum: [...sourceIds] } },
-      ...(initial ? { requests: contextRequest } : {}),
+      proof: proofSchema,
+      impactBasis: { type: "string", enum: ["code_path", "measured", "unverified"] },
+      ...(copiedIds.size
+        ? {
+            rowOrigin: {
+              anyOf: [
+                { type: "null" },
+                {
+                  type: "object",
+                  additionalProperties: false,
+                  required: ["source", "table", "reason"],
+                  properties: {
+                    source: { type: "string", enum: [...sourceIds] },
+                    table: { type: "string" },
+                    reason: { type: "string" },
+                  },
+                },
+              ],
+            },
+          }
+        : {}),
+      ...(allowContext ? { requests: contextRequest } : {}),
     });
     const instruction =
       decisionFormat +
-      (initial
-        ? contextFormat
-        : "\n追加取得後に accept とする場合は、その候補の addedEvidence も evidence に含めてください。");
-    const maxTokens = group.length > maxFindings ? largeEditorTokens : editorTokens;
-    let raw: string;
-    try {
-      raw = await decide(editor, input, editorPrompt, { schema, instruction, maxTokens });
-    } catch (error) {
-      if (!(error instanceof OutputLimitError) || reviewDeadline.aborted) throw error;
-      audit("verification_output_retry", { batch, candidates: group.length, maxTokens });
-      raw = await decide(editor, input, editorPrompt, {
-        schema,
-        instruction,
-        maxTokens: editorRetryTokens,
-      });
-    }
+      (group.some(checkConstraint) ? checkConstraintFormat : "") +
+      (copiedIds.size ? rowOriginFormat : "") +
+      (group.some(({ path }) => timerPaths.has(path)) ? timerEntryFormat : "") +
+      (retry
+        ? "\n候補は1件です。priorComments と照合してから原因行と反証を確認し、短いJSONを直ちに返してください。根拠が足りなければ uncertain としてください。"
+        : initial
+          ? contextFormat
+          : "") +
+      (additional
+        ? "\n追加取得後に accept とする場合は、その候補の addedEvidence も evidence に含めてください。"
+        : "");
+    const prompt = retry ? briefEditorPrompt : editorPrompt;
+    const raw = await decide(
+      editor,
+      input,
+      prompt,
+      { schema, instruction, maxTokens: editorTokens, singleRequest: retry },
+      deadline,
+    );
     const rows = new Map<number, Decision | null>();
     for (const item of results(resultObject(raw), "decisions")) {
       const row = item as Decision | null;
@@ -658,18 +1113,60 @@ async function review(
         continue;
       }
       const { basis, evidence } = decision;
-      const anchor = anchors.get(source.id)!;
-      const schemaStatement =
-        /\.sql$/i.test(anchor.path) &&
-        /^(?:ALTER|CREATE|DROP|RENAME|TRUNCATE)\s/i.test(source.quote);
+      const anchor = anchors.get(source.changedLineId)!;
+      const proof = decision.proof;
+      const validProof = isVerifiedProof(proof);
+      const needsRowOrigin =
+        validProof &&
+        copiedIds.size > 0 &&
+        !migrationSource.test(source.path) &&
+        /マイグレーション|移行|\bmigrat\w*/i.test(proof.trigger) &&
+        /既存|旧データ|設定された|移された|コピー|再投入|\b(?:existing|legacy|migrated)\b/i.test(
+          proof.trigger,
+        );
+      const origin = decision.rowOrigin;
+      const originTable = typeof origin?.table === "string" ? origin.table.toLowerCase() : "";
+      const originSource = groupSources.find(({ id }) => id === origin?.source);
+      const missingRowOrigin =
+        needsRowOrigin &&
+        (!originSource ||
+          originSource.truncated ||
+          !nonempty(origin?.reason) ||
+          copiedIds.has(originSource.id) ||
+          !Array.isArray(evidence) ||
+          !evidence.includes(originSource.id) ||
+          !/^[a-z_]\w*$/.test(originTable) ||
+          (copiedTables.size > 0 && !copiedTables.has(originTable)) ||
+          !(
+            [...originSource.text.matchAll(insertedTable)].some(
+              ([, name]) => name.toLowerCase() === originTable,
+            ) ||
+            (isContractSource(originSource) &&
+              new RegExp(`\\b${originTable}\\b`, "i").test(originSource.text))
+          ));
+      const unprovenWriteTimeResolution =
+        checkConstraint(source) &&
+        validProof &&
+        sqlWrite.test(proof.trigger) &&
+        unresolvedColumn.test(proof.after);
       const insufficientDatabaseEvidence =
-        schemaStatement &&
+        (requiresDatabaseContract(source) || unprovenWriteTimeResolution) &&
         (basis !== "repository_contract" ||
           !Array.isArray(evidence) ||
-          !evidence.some((id) => typeof id === "string" && databaseContractIds.has(id)));
+          !evidence.some((id) => typeof id === "string" && contractIds.has(id)));
+      const requiresMeasurement = validProof && measuredImpact.test(proof.harm);
+      const hasMeasuredEvidence =
+        decision.impactBasis === "measured" &&
+        Array.isArray(evidence) &&
+        evidence.some((id) => typeof id === "string" && contractIds.has(id));
+      const unsupportedImpact =
+        (requiresMeasurement || decision.impactBasis !== "code_path") && !hasMeasuredEvidence;
       const verdict =
         decision.verdict === "accept" &&
-        (basis === "external_unverified" || insufficientDatabaseEvidence)
+        (basis === "external_unverified" ||
+          insufficientDatabaseEvidence ||
+          unsupportedImpact ||
+          missingRowOrigin)
           ? "uncertain"
           : decision.verdict;
       audit("decision", {
@@ -679,8 +1176,14 @@ async function review(
         verdict,
         basis,
         reason: decision.reason,
+        ...(unsupportedImpact && decision.verdict === "accept"
+          ? { verification: "impact_evidence_required" }
+          : {}),
         ...(insufficientDatabaseEvidence && decision.verdict === "accept"
           ? { verification: "database_contract_required" }
+          : {}),
+        ...(missingRowOrigin && decision.verdict === "accept"
+          ? { verification: "row_origin_required" }
           : {}),
       });
       if (verdict === "accept") {
@@ -696,9 +1199,24 @@ async function review(
           audit("invalid_evidence", { batch, model: editor, candidate: source.candidate });
           continue;
         }
-        const body = [source.trigger, source.impact].map(plainText).join("\n\n");
-        comments.push({ ...anchor, body });
-        priorComments.push({ ...anchor, body });
+        if (!validProof) {
+          partial = true;
+          audit("invalid_proof", { batch, model: editor, candidate: source.candidate });
+          continue;
+        }
+        const { trigger, after, harm } = proof;
+        const body = [trigger, after, harm].map(plainText).join("\n\n");
+        const evidencePaths = [
+          ...new Set(
+            groupSources.filter(({ id }) => evidence.includes(id)).map(({ path }) => path),
+          ),
+        ];
+        verified.set(source.candidate, {
+          comment: { ...anchor, body },
+          quote: source.quote,
+          proof,
+          evidencePaths,
+        });
       } else if (verdict === "needs_context") {
         const item = (
           Array.isArray(decision.requests) && decision.requests.length === 1
@@ -722,79 +1240,327 @@ async function review(
           audit("invalid_context_request", { batch, model: editor, candidate: source.candidate });
         }
       }
-      decided++;
+      if (verdict !== "needs_context") decided++;
     }
     return { requests, decided };
   }
 
-  const started = performance.now();
-  const { requests, decided } = await verify(candidates);
-  if (!decided) throw new ReviewError("有効な判定がありませんでした");
-  if (requests.length) {
-    progress.update(editor, "コード調査中");
-    const additional = new Map<number, string>();
-    const reads = mergeContextReads(
-      requests.filter(({ path, start, end, source }) => {
-        const existing = sources.find(
-          (ref) =>
-            ref.path === path &&
-            !ref.truncated &&
-            ref.from !== undefined &&
-            ref.to !== undefined &&
-            ref.from <= start &&
-            ref.to >= end,
-        );
-        if (existing) additional.set(source.candidate, existing.id);
-        return !existing;
-      }),
-    );
-    for (let offset = 0; offset < reads.length && !reviewDeadline.aborted; offset += 4) {
-      const outcomes = await Promise.allSettled(
-        reads
-          .slice(offset, offset + 4)
-          .map(({ path, start, end }) =>
-            execute({ name: "read_file", arguments: JSON.stringify({ path, start, end }) }),
-          ),
-      );
-      for (const [index, outcome] of outcomes.entries()) {
-        const read = reads[offset + index];
-        if (outcome.status === "rejected") {
-          audit("context_read_failed", { batch, path: read.path, error: reason(outcome.reason) });
-          continue;
-        }
-        const { status, path, from, to, text, truncated } = outcome.value;
-        if (status !== "ok" || path !== read.path || from !== read.start || to === undefined)
-          continue;
-        const id = `extra-${offset + index + 1}`;
-        sources.push({ id, path, from, to, text, truncated });
-        const clippedLines = truncated
-          ? [...text.matchAll(/^(\d+): .*…行末を省略$/gm)].map((match) => Number(match[1]))
-          : [];
-        for (const request of read.requests) {
-          if (
-            request.start <= to &&
-            (!truncated ||
-              (request.end <= to &&
-                !clippedLines.some((line) => line >= request.start && line <= request.end)))
-          )
-            additional.set(request.source.candidate, id);
-        }
+  async function verifyGroup(group: Candidate[]) {
+    const deadline = AbortSignal.any([batchDeadline, AbortSignal.timeout(verificationBudgetMs)]);
+    if (group.some(requiresDatabaseContract)) {
+      const contracts = await findDatabaseContracts();
+      if (contracts?.paths.length === 0) {
+        group = group.filter((candidate) => {
+          const table = schemaTable(candidate.quote);
+          if (!requiresDatabaseContract(candidate) || !table || contracts.identifiers.has(table))
+            return true;
+          decided++;
+          audit("decision", {
+            batch,
+            candidate: candidate.candidate,
+            verdict: "uncertain",
+            verification: "database_contract_unavailable",
+          });
+          return false;
+        });
+        if (!group.length) return;
       }
     }
-    const waiting = requests.filter(({ source }) => additional.has(source.candidate));
-    if (waiting.length !== requests.length || reviewDeadline.aborted) partial = true;
-    if (waiting.length && !reviewDeadline.aborted) {
-      try {
-        await verify(
+    const result = await verifyWithRecovery(group, deadline);
+    if (!result) return;
+    const { requests } = result;
+    decided += result.decided;
+    if (requests.length) {
+      const contextDeadline = AbortSignal.any([
+        deadline,
+        AbortSignal.timeout(verificationContextBudgetMs),
+      ]);
+      progress.update(editor, "コード調査中");
+      const additional = new Map<number, string>();
+      const reads = mergeContextReads(
+        requests.filter(({ path, start, end, source }) => {
+          const existing = shown
+            .get(source.candidate)
+            ?.find(
+              (ref) =>
+                ref.path === path &&
+                !ref.truncated &&
+                ref.from !== undefined &&
+                ref.to !== undefined &&
+                ref.from <= start &&
+                ref.to >= end,
+            );
+          if (existing) {
+            // A follow-up can group different candidates. Give reused evidence a stable ID.
+            const id = `reused-${source.candidate}`;
+            extraSources.set(id, { ...existing, id });
+            additional.set(source.candidate, id);
+          }
+          return !existing;
+        }),
+      );
+      for (
+        let offset = 0;
+        offset < reads.length && !reviewDeadline.aborted && !contextDeadline.aborted;
+        offset += 4
+      ) {
+        const outcomes = await Promise.allSettled(
+          reads
+            .slice(offset, offset + 4)
+            .map(({ path, start, end }) =>
+              execute(
+                { name: "read_file", arguments: JSON.stringify({ path, start, end }) },
+                contextDeadline,
+              ),
+            ),
+        );
+        for (const [index, outcome] of outcomes.entries()) {
+          const read = reads[offset + index];
+          if (outcome.status === "rejected") {
+            audit("context_read_failed", { batch, path: read.path, error: reason(outcome.reason) });
+            continue;
+          }
+          const { status, path, from, to, text, truncated } = outcome.value;
+          if (status !== "ok" || path !== read.path || from !== read.start || to === undefined)
+            continue;
+          const id = `extra-${group[0].candidate}-${offset + index + 1}`;
+          extraSources.set(id, { id, path, from, to, text, truncated });
+          const clippedLines = truncated
+            ? [...text.matchAll(/^(\d+): .*…行末を省略$/gm)].map((match) => Number(match[1]))
+            : [];
+          for (const request of read.requests) {
+            if (
+              request.start <= to &&
+              (!truncated ||
+                (request.end <= to &&
+                  !clippedLines.some((line) => line >= request.start && line <= request.end)))
+            )
+              additional.set(request.source.candidate, id);
+          }
+        }
+      }
+      const waiting = requests.filter(({ source }) => additional.has(source.candidate));
+      if (waiting.length !== requests.length || contextDeadline.aborted || reviewDeadline.aborted)
+        partial = true;
+      if (waiting.length && !contextDeadline.aborted && !reviewDeadline.aborted) {
+        const followUp = await verifyWithRecovery(
           waiting.map(({ source }) => source),
+          contextDeadline,
           additional,
         );
-      } catch (error) {
-        partial = true;
-        warnings.push(`追加の根拠を確認できませんでした（${reason(error)}）。`);
+        decided += followUp?.decided ?? 0;
       }
     }
   }
+
+  async function verifyWithRecovery(
+    group: Candidate[],
+    deadline: AbortSignal,
+    additional?: Map<number, string>,
+  ) {
+    try {
+      return await verify(group, deadline, additional);
+    } catch (error) {
+      if (!(error instanceof OutputLimitError)) throw error;
+      for (const candidate of group)
+        outputLimited.set(candidate, additional?.get(candidate.candidate));
+      audit("verification_output_limit", {
+        batch,
+        candidates: group.map(({ candidate }) => candidate),
+      });
+    }
+  }
+
+  const started = performance.now();
+  const batchBudgetMs =
+    (models.includes(kimi) ? kimiBudgetMs : deepSeekBudgetMs) + verificationBudgetMs;
+  const batchDeadline = AbortSignal.timeout(batchBudgetMs);
+  const seen = new Map<string, Candidate>();
+  const pending: Candidate[] = [];
+  const outputLimited = new Map<Candidate, string | undefined>();
+  const attemptedRecovery = new Set<Candidate>();
+  const running = new Set<Promise<void>>();
+  const activeAnchors = new Set<number>();
+  const focusedPending = new Set(
+    models.includes(deepSeek) ? focused.map(({ prompt }) => prompt) : [],
+  );
+  let decided = 0;
+  let partial = false;
+  let producersDone = false;
+  let retriesRemaining = maximumVerificationRetries;
+  let retryWindow: { expires: number; signal: AbortSignal } | undefined;
+
+  function enqueue(finding: Finding, priority = false) {
+    const key = findingKey(finding);
+    const existing = seen.get(key);
+    if (existing) {
+      existing.priority ||= priority;
+      return;
+    }
+    const candidate = {
+      ...finding,
+      candidate: seen.size + 1,
+      change: `diff-${finding.changedLineId}`,
+      priority,
+    };
+    seen.set(key, candidate);
+    pending.push(candidate);
+    audit("queued", {
+      batch,
+      candidate: candidate.candidate,
+      anchor: candidate.changedLineId,
+      path: candidate.path,
+      priority,
+    });
+  }
+
+  function startVerification(candidates: Candidate[], work: Promise<void>, warning: string) {
+    const claimed = new Set(candidates.map(({ changedLineId }) => changedLineId));
+    for (const id of claimed) activeAnchors.add(id);
+    const task = work
+      .catch((error) => {
+        partial = true;
+        warnings.push(`${warning}（${reason(error)}）。`);
+      })
+      .finally(() => {
+        for (const id of claimed) activeAnchors.delete(id);
+        running.delete(task);
+        drain();
+      });
+    running.add(task);
+  }
+
+  async function retryOutput(
+    candidate: Candidate,
+    evidenceId: string | undefined,
+    deadline: AbortSignal,
+  ) {
+    let startedRequest = false;
+    try {
+      if (deadline.aborted || reviewDeadline.aborted) return;
+      const group = [candidate];
+      const sources = await evidenceFor(group);
+      if (deadline.aborted || reviewDeadline.aborted) return;
+      if (!sources.some(({ id, path }) => id === candidate.change && path === candidate.path))
+        return;
+      const extra = evidenceId === undefined ? undefined : extraSources.get(evidenceId);
+      if (
+        requiresDatabaseContract(candidate) &&
+        !sources.some(isContractSource) &&
+        !(extra && isContractSource(extra))
+      ) {
+        audit("verification_retry_missing_contract", {
+          batch,
+          candidate: candidate.candidate,
+          anchor: candidate.changedLineId,
+        });
+        return;
+      }
+      const additional =
+        evidenceId === undefined ? undefined : new Map([[candidate.candidate, evidenceId]]);
+      startedRequest = true;
+      audit("verification_output_retry", {
+        batch,
+        candidate: candidate.candidate,
+        anchor: candidate.changedLineId,
+      });
+      const result = await verify(group, deadline, additional, sources);
+      decided += result.decided;
+      if (result.decided) outputLimited.delete(candidate);
+    } finally {
+      if (!startedRequest) retriesRemaining++;
+    }
+  }
+
+  function drainRecovery() {
+    while (
+      producersDone &&
+      !pending.length &&
+      retriesRemaining > 0 &&
+      outputLimited.size &&
+      running.size < verificationConcurrency &&
+      !batchDeadline.aborted &&
+      !reviewDeadline.aborted &&
+      !retryWindow?.signal.aborted
+    ) {
+      const remainingMs =
+        Math.min(started + batchBudgetMs, retryWindow?.expires ?? Infinity) - performance.now();
+      const minimumMs =
+        retriesRemaining === maximumVerificationRetries
+          ? minimumVerificationRetryMs
+          : minimumSecondVerificationRetryMs;
+      if (remainingMs < minimumMs) return;
+      const next = [...outputLimited.keys()]
+        .filter(
+          (candidate) =>
+            !attemptedRecovery.has(candidate) && !activeAnchors.has(candidate.changedLineId),
+        )
+        .sort((a, b) => Number(b.priority) - Number(a.priority) || a.candidate - b.candidate)[0];
+      if (!next) return;
+      retryWindow ??= {
+        expires: performance.now() + verificationRetryBudgetMs,
+        signal: AbortSignal.any([batchDeadline, AbortSignal.timeout(verificationRetryBudgetMs)]),
+      };
+      attemptedRecovery.add(next);
+      retriesRemaining--;
+      startVerification(
+        [next],
+        retryOutput(next, outputLimited.get(next), retryWindow.signal),
+        "単独での再検証を完了できませんでした",
+      );
+    }
+  }
+
+  function drain() {
+    pending.sort((a, b) => Number(b.priority) - Number(a.priority));
+    // Later groups can use the accepted decisions from earlier groups at the same anchor.
+    const ready = (candidate: Candidate) =>
+      !activeAnchors.has(candidate.changedLineId) &&
+      (candidate.priority ||
+        !focused.some(({ prompt, reserves }) => focusedPending.has(prompt) && reserves(candidate)));
+    while (
+      pending.length &&
+      running.size < verificationConcurrency &&
+      !batchDeadline.aborted &&
+      !reviewDeadline.aborted
+    ) {
+      const first = pending.findIndex(ready);
+      if (first < 0) break;
+      const next = pending[first];
+      // Leave one slot for scoped evidence while those responses are outstanding.
+      if (!next.priority && focusedPending.size && running.size) return;
+      const group = pending.splice(first, 1);
+      while (!next.priority && group.length < verificationGroupSize && pending.length) {
+        const related = pending.findIndex(
+          ({ changedLineId }) => changedLineId === next.changedLineId,
+        );
+        const index = related >= 0 ? related : pending.findIndex(ready);
+        if (index < 0) break;
+        group.push(...pending.splice(index, 1));
+      }
+      startVerification(group, verifyGroup(group), "一部の候補を検証できませんでした");
+    }
+    drainRecovery();
+  }
+
+  const outcomes = await Promise.all(
+    models.map((model) => (model === deepSeek ? investigateFast() : investigate(model))),
+  );
+  producersDone = true;
+  drain();
+  while (running.size) await Promise.race(running);
+  if (outcomes.every((outcome) => !outcome)) throw new ReviewError("候補生成に失敗しました");
+  if (outputLimited.size)
+    warnings.push(`出力上限に達し、候補${outputLimited.size}件の判定を完了できませんでした。`);
+  if (seen.size && !decided) throw new ReviewError("有効な判定がありませんでした");
+  const unique = new Map<string, VerifiedComment>();
+  for (const [, finding] of [...verified].sort(([a], [b]) => a - b))
+    unique.set(JSON.stringify(finding.comment), finding);
+  const comments = [...unique.values()];
+  partial ||=
+    pending.length > 0 ||
+    outputLimited.size > 0 ||
+    outcomes.some((outcome) => !outcome || outcome.partial);
   if (partial) warnings.push("一部の候補で根拠の確認を完了できませんでした。");
   audit("complete", {
     batch,
