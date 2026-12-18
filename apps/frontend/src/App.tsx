@@ -1,8 +1,18 @@
 import { Flex, PlusIcon, Text } from "@yamada-ui/react";
+import type { LostItemRegistrationDraft } from "./components/areas/AreaCaptureFlow.tsx";
 import { LostItemRegistrationModal } from "./components/areas/LostItemRegistrationModal.tsx";
 import { PrimaryActionButton } from "./components/ui/PrimaryActionButton.tsx";
 
-export function App() {
+type AppProps = {
+  onRegistrationDraft?: (draft: LostItemRegistrationDraft) => void;
+};
+
+export function App({ onRegistrationDraft }: AppProps) {
+  async function startRegistration() {
+    const draft = await LostItemRegistrationModal.call();
+    if (draft) onRegistrationDraft?.(draft);
+  }
+
   return (
     <>
       <Flex
@@ -19,7 +29,7 @@ export function App() {
         <PrimaryActionButton
           mt="auto"
           startIcon={<PlusIcon boxSize="5" aria-hidden="true" />}
-          onClick={() => void LostItemRegistrationModal.call()}
+          onClick={() => void startRegistration()}
         >
           新規登録
         </PrimaryActionButton>
