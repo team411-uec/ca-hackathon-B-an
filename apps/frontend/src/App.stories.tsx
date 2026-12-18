@@ -27,6 +27,18 @@ export const Default: Story = { args: { loadItems: async () => [] } };
 
 export const WithItems: Story = {
   args: {
+    locationService: {
+      listAreas: async () => [
+        { id: 1, name: "リビング", image: { url: livingRoom } },
+        { id: 2, name: "玄関", image: { url: entryway } },
+      ],
+      createArea: async (name, photo) => ({
+        id: 3,
+        name,
+        image: { url: URL.createObjectURL(photo) },
+      }),
+      save: async () => Date.now(),
+    },
     loadItems: async () =>
       [
         "鍵",

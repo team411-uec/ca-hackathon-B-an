@@ -65,7 +65,15 @@ export function ItemList({ loadItems = fetchItems }: ItemListProps) {
           type="button"
           aria-haspopup="dialog"
           cursor="pointer"
-          onClick={() => void ItemDetailModal.call({ item })}
+          onClick={() =>
+            void ItemDetailModal.call({
+              item,
+              onUpdate: (updated) =>
+                setItems((current) =>
+                  current.map((entry) => (entry.id === updated.id ? updated : entry)),
+                ),
+            })
+          }
           bg="app.card"
           color="app.heading"
           overflow="hidden"

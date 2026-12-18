@@ -1,3 +1,4 @@
+import type { FoundLocationService } from "./foundLocations.ts";
 import { ItemDetailModal } from "./components/items/ItemDetailModal.tsx";
 import { ItemList, type ItemListProps } from "./components/items/ItemList.tsx";
 import { Flex, PlusIcon, Text } from "@yamada-ui/react";
@@ -6,10 +7,11 @@ import { LostItemRegistrationModal } from "./components/areas/LostItemRegistrati
 import { PrimaryActionButton } from "./components/ui/PrimaryActionButton.tsx";
 
 type AppProps = ItemListProps & {
+  locationService?: FoundLocationService;
   onRegistrationDraft?: (draft: LostItemRegistrationDraft) => void;
 };
 
-export function App({ onRegistrationDraft, loadItems }: AppProps) {
+export function App({ onRegistrationDraft, loadItems, locationService }: AppProps) {
   async function startRegistration() {
     const draft = await LostItemRegistrationModal.call();
     if (draft) onRegistrationDraft?.(draft);
@@ -38,7 +40,7 @@ export function App({ onRegistrationDraft, loadItems }: AppProps) {
         </PrimaryActionButton>
       </Flex>
 
-      <ItemDetailModal />
+      <ItemDetailModal service={locationService} />
       <LostItemRegistrationModal areas={[]} />
     </>
   );

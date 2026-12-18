@@ -1,5 +1,5 @@
 import { ScreenHeader } from "../ui/ScreenHeader.tsx";
-import { ArrowLeftIcon, Box, Flex, Text } from "@yamada-ui/react";
+import { ArrowLeftIcon, Box, Flex, Image, Text } from "@yamada-ui/react";
 import { type ComponentProps, useEffect, useState } from "react";
 import { CameraCapture } from "../camera/CameraCapture.tsx";
 import { ItemRegistrationForm } from "../items/ItemRegistrationForm.tsx";
@@ -10,8 +10,13 @@ import { LocationPinPicker, type PinPosition } from "./LocationPinPicker.tsx";
 
 type AreaCaptureFlowProps = Pick<ComponentProps<typeof AreaPicker>, "areas"> & {
   onBackFromSelection?: () => void;
-  onSubmit: (draft: LostItemRegistrationDraft) => void;
-};
+} & (
+    | { item?: undefined; onSubmit: (draft: LostItemRegistrationDraft) => void }
+    | {
+        item: { name: string; image: { url: string } };
+        onSubmit: (location: LostItemRegistrationDraft["location"]) => Promise<void>;
+      }
+  );
 
 type CapturedPhoto = { blob: Blob; imageUrl: string };
 
@@ -33,7 +38,39 @@ type Screen =
 
 type Step = "area" | "item-camera" | "item-registration" | "edit-location";
 
-export function AreaCaptureFlow({ areas, onBackFromSelection, onSubmit }: AreaCaptureFlowProps) {
+export function AreaCaptureFlow({
+  areas,
+  onBackFromSelection,
+  onSubmit,
+  item,
+}: AreaCaptureFlowProps) {
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const badge = item && (
+    <Flex
+      align="center"
+      gap="2"
+      rounded="full"
+      bg="app.card"
+      p="1"
+      pr="3"
+      maxW="40%"
+      minW="0"
+      boxShadow="sm"
+    >
+      <Image
+        src={item.image.url}
+        alt=""
+        boxSize="8"
+        rounded="full"
+        objectFit="cover"
+        flexShrink="0"
+      />
+      <Text truncated fontSize="sm" fontWeight="bold" color="app.heading" title={item.name}>
+        {item.name}
+      </Text>
+    </Flex>
+  );
   const [step, setStep] = useState<Step>("area");
   const [screen, setScreen] = useState<Screen>({ kind: "select" });
   const [areaName, setAreaName] = useState<string>();
@@ -53,6 +90,7 @@ export function AreaCaptureFlow({ areas, onBackFromSelection, onSubmit }: AreaCa
   }, [itemPhotoUrl]);
 
   function returnToSelection() {
+    setFailed(false);
     setScreen({ kind: "select" });
     setAreaName(undefined);
     setPin(null);
@@ -86,7 +124,12 @@ export function AreaCaptureFlow({ areas, onBackFromSelection, onSubmit }: AreaCa
   if (screen.kind === "select") {
     return (
       <Box as="main" pt="5" pb="8">
-        <ScreenHeader title="見つけた場所" onBack={onBackFromSelection} />
+        <ScreenHeader
+          title="見つけた場所"
+          onBack={onBackFromSelection}
+          backLabel={item ? "アイテム詳細に戻る" : undefined}
+          trailing={badge}
+        />
         <Box mt="clamp(2rem, 9dvh, 4.875rem)">
           <AreaPicker
             areas={areas}
@@ -113,12 +156,14 @@ export function AreaCaptureFlow({ areas, onBackFromSelection, onSubmit }: AreaCa
   const displayedPin = editingLocation ? editingPin : pin;
   const updatePin = editingLocation ? setEditingPin : setPin;
 
-  if (step === "item-registration" && itemPhoto && pin && locationName) {
-    const area: RegistrationArea =
-      screen.kind === "existing"
-        ? { kind: "existing", areaId: screen.areaId }
-        : { kind: "new", name: locationName, photo: screen.photo.blob };
+  const area: RegistrationArea | undefined =
+    screen.kind === "existing"
+      ? { kind: "existing", areaId: screen.areaId }
+      : locationName
+        ? { kind: "new", name: locationName, photo: screen.photo.blob }
+        : undefined;
 
+  if (!item && step === "item-registration" && itemPhoto && pin && locationName && area) {
     return (
       <ItemRegistrationForm
         imageUrl={itemPhoto.imageUrl}
@@ -136,15 +181,27 @@ export function AreaCaptureFlow({ areas, onBackFromSelection, onSubmit }: AreaCa
     );
   }
 
-  function confirmLocation() {
-    if (!displayedPin || !locationName) return;
+  async function confirmLocation() {
+    if (!displayedPin || !area || saving) return;
+    if (item) {
+      setSaving(true);
+      setFailed(false);
+      try {
+        await onSubmit({ area, pin: displayedPin });
+      } catch {
+        setFailed(true);
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
 
     if (editingLocation) setPin(displayedPin);
     setStep(itemPhoto ? "item-registration" : "item-camera");
   }
 
   return (
-    <Box as="main" px="pageGutter" pt="5" pb="8">
+    <Box as="main" inert={saving} px="pageGutter" pt="5" pb="8">
       <Flex as="header" align="center" gap="2" mb="9">
         <Box
           as="button"
@@ -160,9 +217,10 @@ export function AreaCaptureFlow({ areas, onBackFromSelection, onSubmit }: AreaCa
         >
           <ArrowLeftIcon boxSize="5" aria-hidden="true" />
         </Box>
-        <Text as="h1" textStyle="pageTitle">
+        <Text as="h1" textStyle="pageTitle" mr="auto">
           位置を指定
         </Text>
+        {badge}
       </Flex>
       <LocationPinPicker
         imageUrl={imageUrl}
@@ -181,12 +239,13 @@ export function AreaCaptureFlow({ areas, onBackFromSelection, onSubmit }: AreaCa
         onPinChange={updatePin}
         onClearPin={() => updatePin(null)}
       />
+      {failed && <Text role="alert">保存できませんでした。もう一度お試しください。</Text>}
       <PrimaryActionButton
-        disabled={!displayedPin || !locationName}
+        disabled={saving || !displayedPin || !locationName}
         mt="8"
         onClick={confirmLocation}
       >
-        {editingLocation ? "場所を確定" : "次へ"}
+        {saving ? "保存中…" : item ? "見つけた場所を登録" : editingLocation ? "場所を確定" : "次へ"}
       </PrimaryActionButton>
     </Box>
   );
