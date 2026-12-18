@@ -1,25 +1,11 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { Field, Input } from "@yamada-ui/react";
+import { AreaNameInput } from "../components/areas/AreaNameInput.tsx";
 
 const meta = {
   title: "Forms/AreaNameInput",
-  component: Input,
+  component: AreaNameInput,
   parameters: { layout: "centered" },
-  args: {
-    placeholder: "例：リビング",
-    focusBorderColor: "app.primary",
-  },
-  render: ({ disabled, invalid, ...args }) => (
-    <Field.Root
-      disabled={disabled}
-      errorMessage="エリア名を入力してください"
-      invalid={invalid}
-      label="エリア名"
-    >
-      <Input {...args} />
-    </Field.Root>
-  ),
-} satisfies Meta<typeof Input>;
+} satisfies Meta<typeof AreaNameInput>;
 
 export default meta;
 
