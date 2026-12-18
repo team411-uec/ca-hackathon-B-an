@@ -1,4 +1,5 @@
-import { Box, Button, CameraIcon, Text, VStack } from "@yamada-ui/react";
+import { Box, CameraIcon, Text, VStack } from "@yamada-ui/react";
+import { PrimaryActionButton } from "../ui/PrimaryActionButton.tsx";
 import { AreaSelectCard } from "./AreaSelectCard.tsx";
 
 type AreaPickerArea = {
@@ -16,19 +17,12 @@ type AreaPickerProps = {
 export function AreaPicker({ areas, onSelectArea, onStartCapture }: AreaPickerProps) {
   return (
     <VStack w="full" align="stretch" gap="16" px="pageGutter">
-      <Button
-        type="button"
-        h="14"
-        rounded="full"
-        bg="app.primary"
-        color="white"
+      <PrimaryActionButton
+        startIcon={<CameraIcon boxSize="5" aria-hidden="true" />}
         onClick={onStartCapture}
-        _hover={{ bg: "app.primary/90" }}
-        _active={{ bg: "app.primary/80" }}
       >
-        <CameraIcon boxSize="5" aria-hidden="true" />
         新しいエリアを撮影
-      </Button>
+      </PrimaryActionButton>
 
       <Box as="section">
         <Text as="h2" mb="5" color="app.body" fontWeight="bold">
