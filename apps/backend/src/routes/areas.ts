@@ -2,10 +2,10 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { zValidator } from "@hono/zod-validator";
 import { query, sql } from "../db.js";
-import type {HonoEnv} from "../types.js";
+import type { HonoEnv } from "../types.js";
 import { idParamValidator } from "../utils.js";
 import { HTTPException } from "hono/http-exception";
-import { getImage } from "../images.js"
+import { getImage } from "../images.js";
 
 const areaBodyValidator = zValidator(
   "json",
