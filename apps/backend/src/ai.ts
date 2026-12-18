@@ -28,17 +28,14 @@ export async function suggestItemName(
     messages: messages,
     max_tokens: 100,
   };
-  const response = await fetch(
-    "https://api.ai.sakura.ad.jp/v1/chat/completions",
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${key}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(requestBody),
+  const response = await fetch("https://api.ai.sakura.ad.jp/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${key}`,
+      "Content-Type": "application/json",
     },
-  );
+    body: JSON.stringify(requestBody),
+  });
   if (!response.ok) {
     throw new Error(`${response.status},Sakura AI request failed`);
   }
