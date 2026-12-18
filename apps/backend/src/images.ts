@@ -1,4 +1,4 @@
-import { readFile, mkdir, writeFile } from "node:fs/promises";
+import { readFile, mkdir, writeFile, access, constants } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { fileTypeFromBuffer } from "file-type";
 
@@ -29,6 +29,16 @@ export async function saveImage(userId: number, data: Buffer | ArrayBuffer) {
   await mkdir(`./images/${userId}`, { recursive: true });
   await writeFile(`./images/${userId}/${hash}`, data);
   return hash;
+}
+
+export async function existsImage(userId: number, imageId: string) {
+  if (!/^[a-f0-9]{64}$/.test(imageId)) return false;
+  try {
+    await access(`./images/${userId}/${imageId}`, constants.R_OK | constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export class UnsupportedImageTypeError extends Error {
