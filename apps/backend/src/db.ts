@@ -1,6 +1,8 @@
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import sql, { type Sql } from "sql-template-tag";
+import { ensureEnvFilesLoaded } from "./utils.js";
 
+ensureEnvFilesLoaded();
 if (!process.env.DATABASE_PATH)
   throw new Error("DATABASE_PATH is not set in the environment variables.");
 const db = new DatabaseSync(`file:${process.env.DATABASE_PATH}?mode=rw`);
