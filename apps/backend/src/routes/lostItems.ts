@@ -1,7 +1,6 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { zValidator } from "@hono/zod-validator";
-import { notImplemented } from "../error.js";
 import { getImageRef, idParamValidator } from "../utils.js";
 import { locationDetailBodyValidator } from "./locationDetails.js";
 import { query, sql } from "../db.js";
@@ -214,5 +213,5 @@ export const lostItemsRoute = new Hono<HonoEnv>()
     }
     const suggestName = await suggestItemName(image.data, image.mime, names);
 
-    return notImplemented(c.json({ name: suggestName }, 200));
+    return c.json({ name: suggestName }, 200);
   });
