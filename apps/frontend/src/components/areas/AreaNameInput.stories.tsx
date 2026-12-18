@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { AreaNameInput } from "../components/areas/AreaNameInput.tsx";
+import { AreaNameInput } from "./AreaNameInput.tsx";
 
 const meta = {
   title: "Forms/AreaNameInput",
