@@ -5,6 +5,9 @@ export const appTheme = extendTheme({
   fonts: {
     body: '"Noto Sans JP", system-ui, sans-serif',
   },
+  sizes: {
+    appScreen: "402px",
+  },
   semanticTokens: {
     colors: { app: appColors },
     spaces: { pageGutter: "5" },

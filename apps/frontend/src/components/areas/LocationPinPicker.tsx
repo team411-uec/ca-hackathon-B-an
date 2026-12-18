@@ -1,0 +1,102 @@
+import { Box, Image, MapPinIcon, Text } from "@yamada-ui/react";
+import type { KeyboardEvent, MouseEvent } from "react";
+
+export type PinPosition = { x: number; y: number };
+
+type LocationPinPickerProps = {
+  imageUrl: string;
+  pin: PinPosition | null;
+  onPinChange: (position: PinPosition) => void;
+};
+
+const center = { x: 0.5, y: 0.5 };
+const arrowSteps: Partial<Record<string, PinPosition>> = {
+  ArrowLeft: { x: -0.05, y: 0 },
+  ArrowRight: { x: 0.05, y: 0 },
+  ArrowUp: { x: 0, y: -0.05 },
+  ArrowDown: { x: 0, y: 0.05 },
+};
+
+function clampToImage(value: number) {
+  return Math.min(1, Math.max(0, value));
+}
+
+export function LocationPinPicker({ imageUrl, pin, onPinChange }: LocationPinPickerProps) {
+  function placePin(event: MouseEvent<HTMLButtonElement>) {
+    if (event.detail === 0) {
+      onPinChange(pin ?? center);
+      return;
+    }
+
+    const rect = event.currentTarget.getBoundingClientRect();
+    onPinChange({
+      x: clampToImage((event.clientX - rect.left) / rect.width),
+      y: clampToImage((event.clientY - rect.top) / rect.height),
+    });
+  }
+
+  function movePin(event: KeyboardEvent<HTMLButtonElement>) {
+    const step = arrowSteps[event.key];
+    if (!step) return;
+
+    event.preventDefault();
+    const position = pin ?? center;
+    onPinChange({ x: clampToImage(position.x + step.x), y: clampToImage(position.y + step.y) });
+  }
+
+  return (
+    <Box>
+      <Box
+        as="button"
+        type="button"
+        aria-label="エリアの写真にピンを置く。矢印キーで位置を調整できます"
+        onClick={placePin}
+        onKeyDown={movePin}
+        display="block"
+        position="relative"
+        w="full"
+        p="0"
+        rounded="xl"
+        cursor="crosshair"
+        _focusVisible={{ outline: "2px solid", outlineColor: "app.primary", outlineOffset: "2px" }}
+      >
+        <Image
+          src={imageUrl}
+          alt=""
+          display="block"
+          w="full"
+          h="auto"
+          rounded="xl"
+          draggable={false}
+        />
+        {pin && (
+          <MapPinIcon
+            aria-hidden="true"
+            position="absolute"
+            left={`${pin.x * 100}%`}
+            top={`${pin.y * 100}%`}
+            transform="translate(-50%, -100%)"
+            boxSize="9"
+            color="white"
+            fill="app.pin"
+            pointerEvents="none"
+          />
+        )}
+      </Box>
+      <Text
+        role="status"
+        w="fit-content"
+        mx="auto"
+        mt="6"
+        px="5"
+        py="2"
+        rounded="full"
+        bg="app.tonal"
+        color="app.primary"
+        fontWeight="medium"
+      >
+        {pin ? "別の位置を選ぶとピンを置き直せます" : "写真をタップしてピンを置く"}
+      </Text>
+    </Box>
+  );
+}

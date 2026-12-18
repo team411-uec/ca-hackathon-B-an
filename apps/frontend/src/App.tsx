@@ -1,3 +1,5 @@
+import { AreaCaptureFlow } from "./components/areas/AreaCaptureFlow.tsx";
+
 export function App() {
-  return <>Hello World!</>;
+  return <AreaCaptureFlow areas={[]} />;
 }
