@@ -4,10 +4,9 @@ import { createCallable } from "react-call";
 import { AreaCaptureFlow, type LostItemRegistrationDraft } from "./AreaCaptureFlow.tsx";
 
 export const LostItemRegistrationModal = createCallable<
-  void,
-  LostItemRegistrationDraft | undefined,
-  Pick<ComponentProps<typeof AreaCaptureFlow>, "areas">
->(({ call }) => (
+  Pick<ComponentProps<typeof AreaCaptureFlow>, "areas">,
+  LostItemRegistrationDraft | undefined
+>(({ call, areas }) => (
   <Modal.Root
     open
     onClose={() => call.end(undefined)}
@@ -19,7 +18,7 @@ export const LostItemRegistrationModal = createCallable<
       <Modal.Title layerStyle="visuallyHidden">新規登録</Modal.Title>
       <Modal.Body alignItems="stretch" m="0" p="0">
         <AreaCaptureFlow
-          areas={call.root.areas}
+          areas={areas}
           onBackFromSelection={() => call.end(undefined)}
           onSubmit={call.end}
         />
