@@ -10,13 +10,14 @@ type AreaPickerArea = {
 
 type AreaPickerProps = {
   areas: readonly AreaPickerArea[];
+  capturedArea?: { name: string; imageUrl: string; onSelect: () => void };
   onSelectArea: (areaId: number) => void;
   onStartCapture: () => void;
 };
 
-export function AreaPicker({ areas, onSelectArea, onStartCapture }: AreaPickerProps) {
+export function AreaPicker({ areas, capturedArea, onSelectArea, onStartCapture }: AreaPickerProps) {
   return (
-    <VStack w="full" align="stretch" gap="16" px="pageGutter">
+    <VStack w="full" align="stretch" gap="8" px="pageGutter">
       <PrimaryActionButton
         startIcon={<CameraIcon boxSize="5" aria-hidden="true" />}
         onClick={onStartCapture}
@@ -24,11 +25,19 @@ export function AreaPicker({ areas, onSelectArea, onStartCapture }: AreaPickerPr
         新しいエリアを撮影
       </PrimaryActionButton>
 
-      <Box as="section">
-        <Text as="h2" mb="5" color="app.body" fontWeight="bold">
-          登録済みのエリア
-        </Text>
-        {areas.length > 0 ? (
+      {capturedArea && (
+        <Box as="section">
+          <Text as="h2" mb="5" color="app.body" fontWeight="bold">
+            今回撮影したエリア
+          </Text>
+          <AreaSelectCard {...capturedArea} />
+        </Box>
+      )}
+      {areas.length > 0 && (
+        <Box as="section">
+          <Text as="h2" mb="5" color="app.body" fontWeight="bold">
+            登録済みのエリア
+          </Text>
           <VStack as="ul" align="stretch" gap="5" listStyle="none" m="0" p="0">
             {areas.map((area) => (
               <Box as="li" key={area.id}>
@@ -40,10 +49,8 @@ export function AreaPicker({ areas, onSelectArea, onStartCapture }: AreaPickerPr
               </Box>
             ))}
           </VStack>
-        ) : (
-          <Text color="app.body">登録済みのエリアはありません。</Text>
-        )}
-      </Box>
+        </Box>
+      )}
     </VStack>
   );
 }

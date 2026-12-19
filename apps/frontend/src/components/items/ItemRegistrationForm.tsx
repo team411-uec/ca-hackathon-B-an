@@ -3,7 +3,6 @@ import {
   Box,
   Button,
   CameraIcon,
-  CheckIcon,
   ChevronRightIcon,
   Field,
   Flex,
@@ -23,10 +22,7 @@ type ItemRegistrationFormProps = {
   onBack: () => void;
   onRetake: () => void;
   onEditLocation: () => void;
-  onSubmit: (name: string) => void;
-  saving?: boolean;
-  saveError?: string;
-  onSignInAgain?: () => void;
+  onNext: (name: string) => void;
 };
 
 const maxNameLength = 100;
@@ -39,18 +35,14 @@ export function ItemRegistrationForm({
   onBack,
   onRetake,
   onEditLocation,
-  onSubmit,
-  saving = false,
-  saveError,
-  onSignInAgain,
+  onNext,
 }: ItemRegistrationFormProps) {
   const trimmedName = name.trim();
-  const locked = saving || Boolean(onSignInAgain);
-  const canSubmit = !locked && trimmedName.length > 0 && trimmedName.length <= maxNameLength;
+  const canContinue = trimmedName.length > 0 && trimmedName.length <= maxNameLength;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (canSubmit) onSubmit(trimmedName);
+    if (canContinue) onNext(trimmedName);
   }
 
   return (
@@ -61,10 +53,10 @@ export function ItemRegistrationForm({
       minH="100dvh"
       px="pageGutter"
       pt="5"
-      pb="8"
+      pb="calc(2rem + env(safe-area-inset-bottom))"
       onSubmit={submit}
     >
-      <Flex as="header" align="center" gap="2" mb="9">
+      <Flex as="header" align="center" gap="2" mb="5">
         <IconButton
           type="button"
           aria-label="位置指定に戻る"
@@ -73,15 +65,22 @@ export function ItemRegistrationForm({
           boxSize="10"
           rounded="full"
           color="app.heading"
-          disabled={saving}
           onClick={onBack}
         />
         <Text as="h1" textStyle="pageTitle">
           新規登録
         </Text>
       </Flex>
-      <Box position="relative">
-        <Image src={imageUrl} alt="撮影したものの写真" display="block" w="full" rounded="xl" />
+      <Box position="relative" alignSelf="center" maxW="full">
+        <Image
+          src={imageUrl}
+          alt="撮影したものの写真"
+          display="block"
+          w="auto"
+          maxW="full"
+          maxH="34dvh"
+          rounded="xl"
+        />
         <IconButton
           type="button"
           aria-label="撮り直す"
@@ -93,12 +92,11 @@ export function ItemRegistrationForm({
           rounded="full"
           bg="app.card"
           color="app.primary"
-          disabled={locked}
           onClick={onRetake}
         />
       </Box>
 
-      <Field.Root mt="8" label="名前" required requiredIndicator={false}>
+      <Field.Root mt="5" label="名前" required requiredIndicator={false}>
         <Input
           h="14"
           rounded="lg"
@@ -107,7 +105,6 @@ export function ItemRegistrationForm({
           focusBorderColor="app.primary"
           placeholder="ものの名前を入力"
           maxLength={maxNameLength}
-          disabled={locked}
           value={name}
           onChange={(event) => onNameChange(event.currentTarget.value)}
         />
@@ -117,21 +114,22 @@ export function ItemRegistrationForm({
         type="button"
         aria-label={`見つけた場所を変更: ${location.name}`}
         variant="ghost"
-        mt="8"
+        mt="5"
         h="auto"
+        flexShrink="0"
+        w="full"
         justifyContent="flex-start"
         gap="4"
         p="2"
         rounded="xl"
         bg="app.card"
         color="app.heading"
-        disabled={locked}
         onClick={onEditLocation}
       >
         <Image
           src={location.imageUrl}
           alt=""
-          boxSize="20"
+          boxSize="16"
           flexShrink="0"
           objectFit="cover"
           rounded="lg"
@@ -144,27 +142,17 @@ export function ItemRegistrationForm({
             {location.name}
           </Text>
         </Box>
-        <ChevronRightIcon boxSize="5" color="app.body" aria-hidden="true" />
+        <ChevronRightIcon flexShrink="0" boxSize="5" color="app.body" aria-hidden="true" />
       </Button>
 
       <Box mt="auto" pt="8">
-        {saveError && (
-          <Text role="alert" mb="3" color="red.700">
-            {saveError}
-          </Text>
-        )}
-        {onSignInAgain ? (
-          <PrimaryActionButton onClick={onSignInAgain}>ログインに戻る</PrimaryActionButton>
-        ) : (
-          <PrimaryActionButton
-            type="submit"
-            startIcon={<CheckIcon boxSize="5" aria-hidden="true" />}
-            loading={saving}
-            disabled={!canSubmit}
-          >
-            登録
-          </PrimaryActionButton>
-        )}
+        <PrimaryActionButton
+          type="submit"
+          endIcon={<ChevronRightIcon boxSize="5" aria-hidden="true" />}
+          disabled={!canContinue}
+        >
+          あるべき場所を設定
+        </PrimaryActionButton>
       </Box>
     </Box>
   );

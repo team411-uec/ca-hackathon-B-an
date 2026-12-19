@@ -17,7 +17,7 @@ const meta = {
     onBack: fn(),
     onRetake: fn(),
     onEditLocation: fn(),
-    onSubmit: fn(),
+    onNext: fn(),
   },
   render: function Render(args) {
     const [, updateArgs] = useArgs();
@@ -43,3 +43,13 @@ type Story = StoryObj<typeof meta>;
 export const EmptyName: Story = { args: { name: "" } };
 
 export const Ready: Story = { args: { name: "家の鍵" } };
+
+export const LongAreaName: Story = {
+  args: {
+    name: "家の鍵",
+    location: {
+      name: "リビングの窓際にある収納棚のいちばん上の引き出し",
+      imageUrl: livingRoomPhoto,
+    },
+  },
+};

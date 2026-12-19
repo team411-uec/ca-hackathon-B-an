@@ -86,6 +86,14 @@ export function App({
         await LoginModal.call();
         return;
       }
+      if (result === "incomplete") {
+        setListVersion((version) => version + 1);
+        setFeedback({
+          role: "alert",
+          text: "登録結果を一覧で確認し、見つけた場所が未登録の場合は詳細画面から追加してください。",
+        });
+        return;
+      }
 
       setFeedback({ role: "status", text: "なくしものを登録しました。" });
       setListVersion((version) => version + 1);

@@ -3,14 +3,15 @@ import { type ComponentProps, useRef, useState } from "react";
 import { createCallable } from "react-call";
 import { ApiError } from "../../client.ts";
 import {
+  type LostItemRegistrationDraft,
   prepareRegistrationAttempt,
   registerLostItem,
   type RegisteredItem,
   type RegistrationAttempt,
 } from "../../query/registerLostItem.ts";
-import { AreaCaptureFlow, type LostItemRegistrationDraft } from "./AreaCaptureFlow.tsx";
+import { AreaCaptureFlow } from "./AreaCaptureFlow.tsx";
 
-type RegistrationResult = RegisteredItem | "sign-in-required" | undefined;
+type RegistrationResult = RegisteredItem | "sign-in-required" | "incomplete" | undefined;
 
 export const LostItemRegistrationModal = createCallable<
   Pick<ComponentProps<typeof AreaCaptureFlow>, "areas">,
@@ -20,6 +21,7 @@ export const LostItemRegistrationModal = createCallable<
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string>();
   const [signInRequired, setSignInRequired] = useState(false);
+  const [retryOnly, setRetryOnly] = useState(false);
   const inFlight = useRef(false);
   const previousAttempt = useRef<RegistrationAttempt | undefined>(undefined);
 
@@ -36,10 +38,20 @@ export const LostItemRegistrationModal = createCallable<
       const saved = await save(attempt);
       call.end(saved);
     } catch (error) {
+      const itemSaved = attempt.itemId !== undefined;
+      setRetryOnly(itemSaved || attempt.unconfirmedLocationId !== undefined);
       if (error instanceof ApiError && error.status === 401) {
         call.root.onAuthenticationRequired?.();
         setSignInRequired(true);
-        setSaveError("ログインが必要です。ログインに戻ると今回の入力は破棄されます。");
+        setSaveError(
+          itemSaved
+            ? "アイテムは登録済みです。ログイン後、詳細画面で見つけた場所を確認してください。"
+            : "ログインが必要です。ログインに戻ると今回の入力は破棄されます。",
+        );
+      } else if (itemSaved) {
+        setSaveError(
+          "アイテムは登録済みです。見つけた場所の保存を確認できませんでした。再試行してください。",
+        );
       } else if (attempt.unconfirmedLocationId !== undefined) {
         setSaveError("登録結果を確認できませんでした。もう一度押すと、保存済みか確認します。");
       } else {
@@ -56,7 +68,7 @@ export const LostItemRegistrationModal = createCallable<
   }
 
   function close() {
-    if (!inFlight.current) call.end(undefined);
+    if (!inFlight.current) call.end(retryOnly ? "incomplete" : undefined);
   }
 
   return (
@@ -74,8 +86,8 @@ export const LostItemRegistrationModal = createCallable<
           <AreaCaptureFlow
             areas={areas}
             onBackFromSelection={close}
-            onSubmit={(draft) => void submit(draft)}
-            saving={saving}
+            onSubmit={submit}
+            retryOnly={retryOnly}
             saveError={saveError}
             onSignInAgain={signInRequired ? () => call.end("sign-in-required") : undefined}
           />
