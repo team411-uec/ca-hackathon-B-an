@@ -118,19 +118,21 @@ export const ItemDetailModal = createCallable<
                   />
                 }
               />
-              <Flex
-                direction="column"
+              <Box
+                display="grid"
+                gridTemplateColumns="repeat(2, minmax(0, 1fr))"
+                alignItems="start"
+                alignContent="start"
                 flex="1"
                 minH="0"
                 overflowY="auto"
-                gap="6"
+                gap="3"
                 my="5"
                 px="pageGutter"
                 py="3"
               >
                 <Box
                   as="figure"
-                  flexShrink="0"
                   outline="2px solid"
                   outlineColor="app.primary"
                   borderBottomRadius="18px"
@@ -145,7 +147,7 @@ export const ItemDetailModal = createCallable<
                 {Array.from(locationsByArea, ([areaId, pins]) => {
                   const { area } = pins[0];
                   return (
-                    <Box as="figure" key={areaId} flexShrink="0">
+                    <Box as="figure" key={areaId}>
                       <AreaCard
                         locationType="見つけた場所"
                         name={area.name}
@@ -155,7 +157,7 @@ export const ItemDetailModal = createCallable<
                     </Box>
                   );
                 })}
-              </Flex>
+              </Box>
               <Box px="pageGutter">
                 {failed && <Text role="alert">エリアを読み込めませんでした。</Text>}
                 <PrimaryActionButton

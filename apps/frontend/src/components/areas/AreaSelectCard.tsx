@@ -29,7 +29,7 @@ export function AreaCard({ name, imageUrl, pins, locationType }: AreaCardProps) 
       <Text
         as="span"
         display="block"
-        px="4"
+        px={locationType ? "2" : "4"}
         py="3"
         bg={highlighted ? "app.tonal" : "app.card"}
         color={highlighted ? "app.primary" : "app.heading"}
@@ -44,11 +44,12 @@ export function AreaCard({ name, imageUrl, pins, locationType }: AreaCardProps) 
         {locationType && (
           <Box
             as="span"
-            display="inline-block"
+            display="block"
+            w="fit-content"
             borderRadius="full"
-            px="3"
+            px="2"
             py="1"
-            mr="2"
+            mb="1"
             fontSize="sm"
             bg={highlighted ? "app.primary" : "app.border"}
             color={highlighted ? "app.card" : "app.heading"}
