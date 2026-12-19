@@ -24,6 +24,9 @@ type ItemRegistrationFormProps = {
   onRetake: () => void;
   onEditLocation: () => void;
   onSubmit: (name: string) => void;
+  saving?: boolean;
+  saveError?: string;
+  onSignInAgain?: () => void;
 };
 
 const maxNameLength = 100;
@@ -37,9 +40,13 @@ export function ItemRegistrationForm({
   onRetake,
   onEditLocation,
   onSubmit,
+  saving = false,
+  saveError,
+  onSignInAgain,
 }: ItemRegistrationFormProps) {
   const trimmedName = name.trim();
-  const canSubmit = trimmedName.length > 0 && trimmedName.length <= maxNameLength;
+  const locked = saving || Boolean(onSignInAgain);
+  const canSubmit = !locked && trimmedName.length > 0 && trimmedName.length <= maxNameLength;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -66,6 +73,7 @@ export function ItemRegistrationForm({
           boxSize="10"
           rounded="full"
           color="app.heading"
+          disabled={saving}
           onClick={onBack}
         />
         <Text as="h1" textStyle="pageTitle">
@@ -85,6 +93,7 @@ export function ItemRegistrationForm({
           rounded="full"
           bg="app.card"
           color="app.primary"
+          disabled={locked}
           onClick={onRetake}
         />
       </Box>
@@ -98,6 +107,7 @@ export function ItemRegistrationForm({
           focusBorderColor="app.primary"
           placeholder="ものの名前を入力"
           maxLength={maxNameLength}
+          disabled={locked}
           value={name}
           onChange={(event) => onNameChange(event.currentTarget.value)}
         />
@@ -115,6 +125,7 @@ export function ItemRegistrationForm({
         rounded="xl"
         bg="app.card"
         color="app.heading"
+        disabled={locked}
         onClick={onEditLocation}
       >
         <Image
@@ -137,13 +148,23 @@ export function ItemRegistrationForm({
       </Button>
 
       <Box mt="auto" pt="8">
-        <PrimaryActionButton
-          type="submit"
-          startIcon={<CheckIcon boxSize="5" aria-hidden="true" />}
-          disabled={!canSubmit}
-        >
-          登録
-        </PrimaryActionButton>
+        {saveError && (
+          <Text role="alert" mb="3" color="red.700">
+            {saveError}
+          </Text>
+        )}
+        {onSignInAgain ? (
+          <PrimaryActionButton onClick={onSignInAgain}>ログインに戻る</PrimaryActionButton>
+        ) : (
+          <PrimaryActionButton
+            type="submit"
+            startIcon={<CheckIcon boxSize="5" aria-hidden="true" />}
+            loading={saving}
+            disabled={!canSubmit}
+          >
+            登録
+          </PrimaryActionButton>
+        )}
       </Box>
     </Box>
   );

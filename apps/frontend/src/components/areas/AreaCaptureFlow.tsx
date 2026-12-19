@@ -10,6 +10,9 @@ import { LocationPinPicker, type PinPosition } from "./LocationPinPicker.tsx";
 
 type AreaCaptureFlowProps = Pick<ComponentProps<typeof AreaPicker>, "areas"> & {
   onBackFromSelection?: () => void;
+  saving?: boolean;
+  saveError?: string;
+  onSignInAgain?: () => void;
 } & (
     | { item?: undefined; onSubmit: (draft: LostItemRegistrationDraft) => void }
     | {
@@ -43,6 +46,9 @@ export function AreaCaptureFlow({
   onBackFromSelection,
   onSubmit,
   item,
+  saving: savingItem,
+  saveError,
+  onSignInAgain,
 }: AreaCaptureFlowProps) {
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -177,6 +183,9 @@ export function AreaCaptureFlow({
           setStep("edit-location");
         }}
         onSubmit={(name) => onSubmit({ name, photo: itemPhoto.blob, location: { area, pin } })}
+        saving={savingItem}
+        saveError={saveError}
+        onSignInAgain={onSignInAgain}
       />
     );
   }

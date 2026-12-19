@@ -4,12 +4,20 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { Box } from "@yamada-ui/react";
 import { fn } from "storybook/test";
 import { App } from "./App.tsx";
+import { ApiError } from "./client.ts";
+import type { Item } from "./components/items/ItemDetailModal.tsx";
 
 const meta = {
   title: "Registration/Entry",
   component: App,
   parameters: { layout: "fullscreen" },
-  args: { onRegistrationDraft: fn(), loadSession: async () => false },
+  args: {
+    loadSession: async () => false,
+    loadItems: async (): Promise<Item[]> => [],
+    loadAreas: async () => [],
+    saveItem: async () => ({ id: 1 }),
+    onRegistered: fn(),
+  },
   decorators: [
     (Story) => (
       <Box w="full" maxW="appScreen" minH="100dvh" mx="auto">
@@ -23,7 +31,7 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
-export const Default: Story = { args: { loadItems: async () => [] } };
+export const Default: Story = {};
 
 export const WithItems: Story = {
   args: {
@@ -79,5 +87,21 @@ export const WithItems: Story = {
               ]
             : [],
       })),
+  },
+};
+
+export const AreaLoadFailed: Story = {
+  args: {
+    loadAreas: async () => {
+      throw new ApiError(500, "エリアを読み込めませんでした。");
+    },
+  },
+};
+
+export const SaveFailed: Story = {
+  args: {
+    saveItem: async () => {
+      throw new ApiError(500, "なくしものを登録できませんでした。");
+    },
   },
 };
