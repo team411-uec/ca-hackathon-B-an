@@ -1,6 +1,8 @@
-import { Flex, PlusIcon, Text } from "@yamada-ui/react";
+import { Flex, PlusIcon, Text, HStack } from "@yamada-ui/react";
+import { useState } from "react";
 import type { LostItemRegistrationDraft } from "./components/areas/AreaCaptureFlow.tsx";
 import { LostItemRegistrationModal } from "./components/areas/LostItemRegistrationModal.tsx";
+import { LoginModal } from "./components/login/LoginModal.tsx";
 import { PrimaryActionButton } from "./components/ui/PrimaryActionButton.tsx";
 
 type AppProps = {
@@ -13,6 +15,9 @@ export function App({ onRegistrationDraft }: AppProps) {
     if (draft) onRegistrationDraft?.(draft);
   }
 
+  // TODO: ログイン状態の確認APIができたら初期値を取得する。
+  const [loggedIn, setLoggedIn] = useState(false);
+
   return (
     <>
       <Flex
@@ -23,9 +28,16 @@ export function App({ onRegistrationDraft }: AppProps) {
         pt="7"
         pb="calc(2rem + env(safe-area-inset-bottom))"
       >
-        <Text as="h1" textStyle="pageTitle">
-          なくしもの
-        </Text>
+        <HStack alignItems="center" justifyContent="space-between" mb="6">
+          <Text as="h1" textStyle="pageTitle">
+            なくしもの
+          </Text>
+          {!loggedIn && (
+            <PrimaryActionButton w="auto" onClick={() => void LoginModal.call()}>
+              ログイン
+            </PrimaryActionButton>
+          )}
+        </HStack>
         <PrimaryActionButton
           mt="auto"
           startIcon={<PlusIcon boxSize="5" aria-hidden="true" />}
@@ -36,6 +48,7 @@ export function App({ onRegistrationDraft }: AppProps) {
       </Flex>
 
       <LostItemRegistrationModal areas={[]} />
+      <LoginModal onAuthenticated={() => setLoggedIn(true)} />
     </>
   );
 }
