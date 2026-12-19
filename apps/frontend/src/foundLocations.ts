@@ -7,7 +7,20 @@ export type FoundLocationService = {
   listAreas: () => Promise<Area[]>;
   createArea: (name: string, photo: Blob) => Promise<Area>;
   save: (itemId: number, areaId: number, pin: PinPosition) => Promise<number>;
+  recordExisting: (itemId: number, locationDetailId: number) => Promise<number>;
 };
+
+async function postFoundLocation(
+  itemId: number,
+  json: { locationDetailId: number } | (PinPosition & { areaId: number }),
+) {
+  const response = await apiClient["lost-items"][":id"]["found-locations"].$post({
+    param: { id: String(itemId) },
+    json,
+  });
+  assertApiSuccess(response, "見つけた場所を保存できませんでした。");
+  return (await response.json()).locationDetailId;
+}
 
 export const foundLocations: FoundLocationService = {
   async listAreas() {
@@ -21,12 +34,10 @@ export const foundLocations: FoundLocationService = {
     assertApiSuccess(response, "エリアを登録できませんでした。");
     return response.json();
   },
-  async save(itemId, areaId, pin) {
-    const response = await apiClient["lost-items"][":id"]["found-locations"].$post({
-      param: { id: String(itemId) },
-      json: { areaId, ...pin },
-    });
-    assertApiSuccess(response, "見つけた場所を保存できませんでした。");
-    return (await response.json()).locationDetailId;
+  save(itemId, areaId, { x, y }) {
+    return postFoundLocation(itemId, { areaId, x, y });
+  },
+  recordExisting(itemId, locationDetailId) {
+    return postFoundLocation(itemId, { locationDetailId });
   },
 };

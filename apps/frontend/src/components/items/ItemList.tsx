@@ -72,6 +72,10 @@ export function ItemList({
           onClick={() =>
             void ItemDetailModal.call({
               item,
+              reloadItem: async () => {
+                const latest = await loadItems(new AbortController().signal);
+                return latest?.find((entry) => entry.id === item.id);
+              },
               onUpdate: (updated) =>
                 setItems((current) =>
                   current.map((entry) => (entry.id === updated.id ? updated : entry)),

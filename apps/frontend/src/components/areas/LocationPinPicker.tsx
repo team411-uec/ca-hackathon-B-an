@@ -1,5 +1,6 @@
-import { Box, Button, Image, MapPinIcon, Text, Undo2Icon } from "@yamada-ui/react";
-import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
+import { Box, Button, Image, Text, Undo2Icon } from "@yamada-ui/react";
+import { type KeyboardEvent, type MouseEvent, type ReactNode, useState } from "react";
+import { LocationPin } from "./LocationPin.tsx";
 
 export type PinPosition = { x: number; y: number };
 
@@ -10,6 +11,12 @@ type LocationPinPickerProps = {
   photoOverlay?: ReactNode;
   onPinChange: (position: PinPosition) => void;
   onClearPin?: () => void;
+  existing?: {
+    areaName: string;
+    pins: readonly (PinPosition & { id: number; foundCount: number })[];
+    selectedId?: number;
+    onSelect: (id: number) => void;
+  };
 };
 
 const center = { x: 0.5, y: 0.5 };
@@ -24,22 +31,6 @@ function clampToImage(value: number) {
   return Math.min(1, Math.max(0, value));
 }
 
-export function LocationPin({ pin }: { pin: PinPosition }) {
-  return (
-    <MapPinIcon
-      aria-hidden="true"
-      position="absolute"
-      left={`${pin.x * 100}%`}
-      top={`${pin.y * 100}%`}
-      transform="translate(-50%, -100%)"
-      boxSize="9"
-      color="white"
-      fill="app.pin"
-      pointerEvents="none"
-    />
-  );
-}
-
 export function LocationPinPicker({
   imageUrl,
   pin,
@@ -47,7 +38,11 @@ export function LocationPinPicker({
   readOnly = false,
   onPinChange,
   onClearPin,
+  existing,
 }: LocationPinPickerProps) {
+  const [loadedImage, setLoadedImage] = useState<string>();
+  const ready = !existing || loadedImage === imageUrl;
+
   function placePin(event: MouseEvent<HTMLButtonElement>) {
     if (event.detail === 0) {
       onPinChange(pin ?? center);
@@ -79,6 +74,7 @@ export function LocationPinPicker({
           aria-label="エリアの写真にピンを置く。矢印キーで位置を調整できます"
           onClick={placePin}
           onKeyDown={movePin}
+          disabled={!ready}
           display="block"
           position="relative"
           w="full"
@@ -99,16 +95,28 @@ export function LocationPinPicker({
             h="auto"
             rounded="xl"
             draggable={false}
+            onLoad={existing ? () => setLoadedImage(imageUrl) : undefined}
           />
-          {pin && <LocationPin pin={pin} />}
+          {pin && <LocationPin pin={pin} selected={Boolean(existing)} />}
         </Box>
+        {ready &&
+          existing?.pins.map((saved, index) => (
+            <LocationPin
+              key={saved.id}
+              pin={saved}
+              label={`${existing.areaName}のピン${index + 1}`}
+              foundCount={saved.foundCount}
+              selected={saved.id === existing.selectedId}
+              onSelect={() => existing.onSelect(saved.id)}
+            />
+          ))}
         {photoOverlay && (
           <Box position="absolute" top="3" left="3" maxW="calc(100% - 1.5rem)" zIndex="1">
             {photoOverlay}
           </Box>
         )}
       </Box>
-      {readOnly ? null : pin && onClearPin ? (
+      {readOnly ? null : (pin || existing?.selectedId !== undefined) && onClearPin ? (
         <Button
           type="button"
           display="flex"
@@ -119,7 +127,7 @@ export function LocationPinPicker({
           onClick={onClearPin}
         >
           <Undo2Icon boxSize="5" aria-hidden="true" />
-          置き直す
+          {existing?.selectedId !== undefined ? "選択を解除" : "置き直す"}
         </Button>
       ) : (
         <Text
@@ -134,7 +142,11 @@ export function LocationPinPicker({
           color="app.primary"
           fontWeight="medium"
         >
-          {pin ? "別の位置を選ぶとピンを置き直せます" : "写真をタップしてピンを置く"}
+          {existing?.pins.length
+            ? "既存のピンか新しい位置をタップ"
+            : pin
+              ? "別の位置を選ぶとピンを置き直せます"
+              : "写真をタップしてピンを置く"}
         </Text>
       )}
     </Box>

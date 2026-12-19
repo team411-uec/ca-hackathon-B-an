@@ -13,6 +13,7 @@ import { areaPreview, usePhotoPreview } from "./usePhotoPreview.ts";
 
 type AreaCaptureFlowProps = Pick<ComponentProps<typeof AreaPicker>, "areas"> & {
   onBackFromSelection?: () => void;
+  onSelectExistingArea?: (areaId: number) => void;
   saveError?: string;
   retryOnly?: boolean;
   onSignInAgain?: () => void;
@@ -29,6 +30,7 @@ type Step = "found" | "item-camera" | "item-registration" | "edit-found" | "corr
 export function AreaCaptureFlow({
   areas,
   onBackFromSelection,
+  onSelectExistingArea,
   onSubmit,
   item,
   saveError,
@@ -49,6 +51,7 @@ export function AreaCaptureFlow({
         title="見つけた場所"
         action="見つけた場所を登録"
         item={item}
+        onSelectExistingArea={onSelectExistingArea}
         onBack={onBackFromSelection}
         backLabel="アイテム詳細に戻る"
         onConfirm={onSubmit}

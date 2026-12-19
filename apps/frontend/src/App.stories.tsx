@@ -2,7 +2,7 @@ import entryway from "./stories/fixtures/entryway.jpg";
 import livingRoom from "./stories/fixtures/living-room.jpg";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { Box } from "@yamada-ui/react";
-import { expect, fn } from "storybook/test";
+import { expect, fn, waitFor, within } from "storybook/test";
 import { App } from "./App.tsx";
 import { ApiError } from "./client.ts";
 import type { Item } from "./components/items/ItemDetailModal.tsx";
@@ -58,6 +58,7 @@ export const WithItems: Story = {
         image: { url: URL.createObjectURL(photo) },
       }),
       save: async () => Date.now(),
+      recordExisting: async (_, id) => id,
     },
     loadItems: async () =>
       [
@@ -77,6 +78,7 @@ export const WithItems: Story = {
         image: { url: id % 2 ? livingRoom : entryway },
         correctLocationDetail: {
           id: 1,
+          foundCount: 1,
           x: 0.4,
           y: 0.6,
           area: { id: 1, name: "リビング", image: { url: livingRoom } },
@@ -86,12 +88,14 @@ export const WithItems: Story = {
             ? [
                 {
                   id: 2,
+                  foundCount: 3,
                   x: 0.72,
                   y: 0.48,
                   area: { id: 2, name: "玄関", image: { url: entryway } },
                 },
                 {
                   id: 3,
+                  foundCount: 1,
                   x: 0.7,
                   y: 0.35,
                   area: { id: 1, name: "リビング", image: { url: livingRoom } },
@@ -99,6 +103,19 @@ export const WithItems: Story = {
               ]
             : [],
       })),
+  },
+};
+
+export const ReturnToListAfterFinding: Story = {
+  args: WithItems.args,
+  play: async ({ canvas, canvasElement, userEvent }) => {
+    const screen = within(canvasElement.ownerDocument.body);
+    await userEvent.click(await canvas.findByRole("button", { name: "鍵" }));
+    await userEvent.click(await screen.findByRole("button", { name: /見つけた場所.*玄関/ }));
+    await userEvent.click(await screen.findByRole("button", { name: /玄関のピン1、発見3回/ }));
+    await userEvent.click(screen.getByRole("button", { name: "ここで見つけた" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await expect(canvas.getByRole("button", { name: "鍵" })).toBeVisible();
   },
 };
 
