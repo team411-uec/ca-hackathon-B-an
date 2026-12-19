@@ -5,10 +5,11 @@ import { LocationPin, type PinPosition } from "./LocationPinPicker.tsx";
 type AreaCardProps = {
   name: string;
   imageUrl: string;
-  highlighted?: boolean;
+  locationType?: "あるべき場所" | "見つけた場所";
   pins?: readonly (PinPosition & { id: number })[];
 };
-export function AreaCard({ name, imageUrl, pins, highlighted }: AreaCardProps) {
+export function AreaCard({ name, imageUrl, pins, locationType }: AreaCardProps) {
+  const highlighted = locationType === "あるべき場所";
   return (
     <>
       <Box as="span" display="block" position="relative">
@@ -40,6 +41,21 @@ export function AreaCard({ name, imageUrl, pins, highlighted }: AreaCardProps) {
         fontWeight="bold"
         overflowWrap="anywhere"
       >
+        {locationType && (
+          <Box
+            as="span"
+            display="inline-block"
+            borderRadius="full"
+            px="3"
+            py="1"
+            mr="2"
+            fontSize="sm"
+            bg={highlighted ? "app.primary" : "app.border"}
+            color={highlighted ? "app.card" : "app.heading"}
+          >
+            {locationType}
+          </Box>
+        )}
         {name}
       </Text>
     </>

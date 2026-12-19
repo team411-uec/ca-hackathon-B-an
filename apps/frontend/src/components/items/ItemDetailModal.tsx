@@ -136,8 +136,8 @@ export const ItemDetailModal = createCallable<
                   borderBottomRadius="18px"
                 >
                   <AreaCard
-                    highlighted
-                    name={`あるべき場所　${original.area.name}`}
+                    locationType="あるべき場所"
+                    name={original.area.name}
                     imageUrl={original.area.image.url}
                     pins={[original]}
                   />
@@ -147,7 +147,8 @@ export const ItemDetailModal = createCallable<
                   return (
                     <Box as="figure" key={areaId} flexShrink="0">
                       <AreaCard
-                        name={`見つけた場所　${area.name}`}
+                        locationType="見つけた場所"
+                        name={area.name}
                         imageUrl={area.image.url}
                         pins={pins}
                       />
