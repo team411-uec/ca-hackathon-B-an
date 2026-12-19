@@ -78,12 +78,12 @@ export function LoginCard({ authenticate = submitCredentials, onAuthenticated }:
 
   return (
     <Card.Root w="full">
-      <Card.Header>
+      <Card.Header justifyContent="center">
         <Heading as="h2" textStyle="cardTitle">
           {actionLabel}
         </Heading>
       </Card.Header>
-      <Card.Body>
+      <Card.Body alignItems="stretch">
         <form noValidate onSubmit={handleSubmit}>
           <VStack alignItems="stretch" gap="3">
             <Field.Root
