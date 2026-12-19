@@ -34,7 +34,7 @@ export function FoundPinStep(props: FoundPinStepProps) {
           color="app.heading"
           fontWeight="bold"
           fontSize="lg"
-          mb="3"
+          mb="14"
           overflowWrap="anywhere"
         >
           {area.name}
