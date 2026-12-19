@@ -9,6 +9,10 @@ import { requireAuth } from "../middleware/auth.js";
 export const apiRoutes = new Hono()
   .route("/auth", authRoute)
   .use(requireAuth)
+  .get("/me", (c) => {
+    c.header("Cache-Control", "no-store");
+    return c.json({ userId: c.get("userId") }, 200);
+  })
   .route("/lost-items", lostItemsRoute)
   .route("/location-details", locationDetailsRoute)
   .route("/areas", areasRoute)

@@ -6,6 +6,14 @@ ensureEnvFilesLoaded();
 if (!process.env.DATABASE_PATH)
   throw new Error("DATABASE_PATH is not set in the environment variables.");
 const db = new DatabaseSync(`file:${process.env.DATABASE_PATH}?mode=rw`);
+db.exec(`
+	PRAGMA journal_mode = WAL;
+    PRAGMA busy_timeout = 5000;
+	PRAGMA synchronous = NORMAL;
+	PRAGMA temp_store = MEMORY;
+	PRAGMA cache_size = -64000;
+	PRAGMA mmap_size = 268435456;
+`);
 
 export function query(statement: Sql) {
   return db.prepare(statement.sql).all(...(statement.values as SQLInputValue[]));

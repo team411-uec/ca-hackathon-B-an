@@ -12,6 +12,7 @@ const meta = {
   component: App,
   parameters: { layout: "fullscreen" },
   args: {
+    loadSession: async () => false,
     loadItems: async (): Promise<Item[]> => [],
     loadAreas: async () => [],
     saveItem: async () => ({ id: 1 }),

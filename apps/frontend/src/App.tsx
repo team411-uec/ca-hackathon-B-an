@@ -1,5 +1,5 @@
 import { Flex, HStack, PlusIcon, Text } from "@yamada-ui/react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ApiError } from "./client.ts";
 import { LostItemRegistrationModal } from "./components/areas/LostItemRegistrationModal.tsx";
 import { ItemDetailModal } from "./components/items/ItemDetailModal.tsx";
@@ -8,10 +8,12 @@ import { LoginModal } from "./components/login/LoginModal.tsx";
 import { PrimaryActionButton } from "./components/ui/PrimaryActionButton.tsx";
 import type { FoundLocationService } from "./foundLocations.ts";
 import { getAreas } from "./query/areas.ts";
+import { checkSession } from "./query/auth.ts";
 import type { RegisteredItem, registerLostItem } from "./query/registerLostItem.ts";
 
 type AppProps = ItemListProps & {
   locationService?: FoundLocationService;
+  loadSession?: typeof checkSession;
   loadAreas?: typeof getAreas;
   saveItem?: typeof registerLostItem;
   onRegistered?: (item: RegisteredItem) => void;
@@ -20,16 +22,37 @@ type AppProps = ItemListProps & {
 export function App({
   loadItems,
   locationService,
+  loadSession = checkSession,
   loadAreas = getAreas,
   saveItem,
   onRegistered,
 }: AppProps) {
-  // TODO: ログイン状態の確認APIができたら初期値を取得する。
-  const [loggedIn, setLoggedIn] = useState(false);
+  const [sessionStatus, setSessionStatus] = useState<
+    "checking" | "authenticated" | "unauthenticated" | "error"
+  >("checking");
+  const [sessionRevision, setSessionRevision] = useState(0);
   const [listVersion, setListVersion] = useState(0);
   const [loadingAreas, setLoadingAreas] = useState(false);
   const [feedback, setFeedback] = useState<{ role: "alert" | "status"; text: string }>();
   const registrationActive = useRef(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    void loadSession(signal).then(
+      (authenticated) => {
+        if (!signal.aborted) {
+          setSessionStatus(authenticated ? "authenticated" : "unauthenticated");
+        }
+      },
+      (error) => {
+        if (signal.aborted) return;
+        console.error("Error occurred while checking session:", error);
+        setSessionStatus("error");
+      },
+    );
+    return () => controller.abort();
+  }, [loadSession, sessionRevision]);
 
   async function startRegistration() {
     if (registrationActive.current) return;
@@ -41,10 +64,10 @@ export function App({
       let areas;
       try {
         areas = await loadAreas();
-        setLoggedIn(true);
+        setSessionStatus("authenticated");
       } catch (error) {
         if (error instanceof ApiError && error.status === 401) {
-          setLoggedIn(false);
+          setSessionStatus("unauthenticated");
           setFeedback({ role: "alert", text: "ログインしてから新規登録してください。" });
         } else {
           setFeedback({
@@ -86,7 +109,7 @@ export function App({
           <Text as="h1" textStyle="pageTitle">
             なくしもの
           </Text>
-          {!loggedIn && (
+          {(sessionStatus === "unauthenticated" || sessionStatus === "error") && (
             <PrimaryActionButton
               w="auto"
               disabled={loadingAreas}
@@ -101,7 +124,7 @@ export function App({
             {feedback.text}
           </Text>
         )}
-        <ItemList key={listVersion} loadItems={loadItems} />
+        <ItemList key={`${sessionRevision}-${listVersion}`} loadItems={loadItems} />
         <PrimaryActionButton
           mt="auto"
           startIcon={<PlusIcon boxSize="5" aria-hidden="true" />}
@@ -116,12 +139,12 @@ export function App({
       <ItemDetailModal service={locationService} />
       <LostItemRegistrationModal
         save={saveItem}
-        onAuthenticationRequired={() => setLoggedIn(false)}
+        onAuthenticationRequired={() => setSessionStatus("unauthenticated")}
       />
       <LoginModal
         onAuthenticated={() => {
-          setLoggedIn(true);
-          setListVersion((version) => version + 1);
+          setSessionStatus("checking");
+          setSessionRevision((revision) => revision + 1);
           setFeedback(undefined);
         }}
       />
