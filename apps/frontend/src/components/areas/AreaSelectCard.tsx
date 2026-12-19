@@ -82,6 +82,7 @@ export function AreaSelectCard({ onSelect, disabled, ...card }: AreaSelectCardPr
       outline={card.locationType === "あるべき場所" ? "2px solid" : undefined}
       outlineColor="app.primary"
       borderBottomRadius="18px"
+      mt={card.pins?.some((pin) => pin.y < 0.2) ? "12" : undefined}
       flexShrink="0"
       display="block"
       w="full"

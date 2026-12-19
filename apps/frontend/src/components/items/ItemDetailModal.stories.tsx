@@ -145,3 +145,23 @@ export const Unconfirmed: Story = {
   },
   play: confirmPin,
 };
+
+export const UpperEdgePin: Story = {
+  play: async (context) => {
+    await openRoom(context);
+    const screen = within(context.canvasElement.ownerDocument.body);
+    const photo = screen.getByRole("button", { name: /写真にピンを置く/ });
+    const rect = photo.getBoundingClientRect();
+    const clientX = Math.round(rect.left + rect.width / 2);
+    const clientY = Math.round(rect.top + rect.height * 0.05);
+    await context.userEvent.pointer({
+      keys: "[MouseLeft]",
+      target: photo,
+      coords: { clientX, clientY },
+    });
+    const icon = photo.querySelector("svg");
+    await expect(icon).toBeVisible();
+    await expect(icon).toHaveStyle({ transform: "none" });
+    await expect(Math.abs(icon!.getBoundingClientRect().bottom - clientY)).toBeLessThan(2);
+  },
+};
