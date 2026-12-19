@@ -9,7 +9,7 @@ import { ItemRegistrationForm } from "../items/ItemRegistrationForm.tsx";
 import { useItemPhoto } from "../items/useItemPhoto.ts";
 import type { AreaPicker } from "./AreaPicker.tsx";
 import { LocationStep } from "./LocationStep.tsx";
-import { areaPreview, usePhotoPreview } from "./usePhotoPreview.ts";
+import { usePhotoPreview } from "./usePhotoPreview.ts";
 
 type AreaCaptureFlowProps = Pick<ComponentProps<typeof AreaPicker>, "areas"> & {
   onBackFromSelection?: () => void;
@@ -25,7 +25,7 @@ type AreaCaptureFlowProps = Pick<ComponentProps<typeof AreaPicker>, "areas"> & {
       }
   );
 
-type Step = "found" | "item-camera" | "item-registration" | "edit-found" | "correct";
+type Step = "item-camera" | "item-registration" | "found" | "correct";
 
 export function AreaCaptureFlow({
   areas,
@@ -37,12 +37,11 @@ export function AreaCaptureFlow({
   retryOnly,
   onSignInAgain,
 }: AreaCaptureFlowProps) {
-  const [step, setStep] = useState<Step>("found");
+  const [step, setStep] = useState<Step>("item-camera");
   const [found, setFound] = useState<RegistrationLocation>();
   const { itemPhoto, name: itemName, suggesting, capture, editName, confirmName } = useItemPhoto();
   const [itemUrl, previewItem] = usePhotoPreview();
   const [foundUrl, previewFound] = usePhotoPreview();
-  const foundPreview = areaPreview(areas, found?.area, foundUrl);
 
   if (item) {
     return (
@@ -63,7 +62,7 @@ export function AreaCaptureFlow({
     return (
       <CameraCapture
         title="ものを撮影"
-        onClose={() => setStep(itemPhoto ? "item-registration" : "found")}
+        onClose={() => (itemPhoto ? setStep("item-registration") : onBackFromSelection?.())}
         onCapture={(photo) => {
           previewItem(photo);
           capture(photo);
@@ -73,72 +72,74 @@ export function AreaCaptureFlow({
     );
   }
 
-  if (step === "item-registration" || step === "correct") {
-    if (!itemPhoto || !itemUrl || !found || !foundPreview) return null;
+  if (!itemPhoto || !itemUrl) return null;
 
-    if (step === "correct") {
-      return (
-        <LocationStep
-          key="correct"
-          areas={areas}
-          title="あるべき場所"
-          action="登録"
-          actionIcon={<CheckIcon boxSize="5" aria-hidden="true" />}
-          item={{ name: itemName, image: { url: itemUrl } }}
-          reuse={foundUrl ? { area: found.area, imageUrl: foundUrl } : undefined}
-          onBack={() => setStep("item-registration")}
-          backLabel="登録画面に戻る"
-          onConfirm={(correctLocation) =>
-            onSubmit({
-              name: itemName,
-              ...itemPhoto,
-              foundLocation: found,
-              correctLocation,
-            })
-          }
-          saveError={saveError}
-          retryOnly={retryOnly}
-          onClose={onBackFromSelection}
-          onSignInAgain={onSignInAgain}
-        />
-      );
-    }
-
+  if (step === "item-registration") {
     return (
       <ItemRegistrationForm
         imageUrl={itemUrl}
         name={itemName}
         suggesting={suggesting}
-        location={foundPreview}
         onNameChange={editName}
-        onBack={() => setStep("found")}
+        onBack={() => onBackFromSelection?.()}
         onRetake={() => setStep("item-camera")}
-        onEditLocation={() => setStep("edit-found")}
         onNext={(name) => {
           confirmName(name);
+          setStep("found");
+        }}
+      />
+    );
+  }
+
+  const preview = { name: itemName, image: { url: itemUrl } };
+  if (step === "found") {
+    return (
+      <LocationStep
+        key="found"
+        areas={areas}
+        title="見つけた場所"
+        action="あるべき場所を設定"
+        item={preview}
+        initial={found}
+        initialUrl={foundUrl}
+        editing={Boolean(found)}
+        onBack={() => setStep("item-registration")}
+        backLabel="登録画面に戻る"
+        onConfirm={(location) => {
+          if (location.area !== found?.area) {
+            previewFound(location.area.kind === "new" ? location.area.photo : undefined);
+          }
+          setFound(location);
           setStep("correct");
         }}
       />
     );
   }
 
-  const editing = step === "edit-found";
+  if (!found) return null;
   return (
     <LocationStep
-      key={step}
+      key="correct"
       areas={areas}
-      title="見つけた場所"
-      action={itemPhoto ? "場所を確定" : "次へ"}
-      initial={found}
-      initialUrl={foundUrl}
-      editing={editing}
-      onBack={editing ? () => setStep("item-registration") : onBackFromSelection}
-      backLabel={editing ? "登録画面に戻る" : undefined}
-      onConfirm={(location) => {
-        previewFound(location.area.kind === "new" ? location.area.photo : undefined);
-        setFound(location);
-        setStep(itemPhoto ? "item-registration" : "item-camera");
-      }}
+      title="あるべき場所"
+      action="登録"
+      actionIcon={<CheckIcon boxSize="5" aria-hidden="true" />}
+      item={preview}
+      reuse={foundUrl ? { area: found.area, imageUrl: foundUrl } : undefined}
+      onBack={() => setStep("found")}
+      backLabel="見つけた場所に戻る"
+      onConfirm={(correctLocation) =>
+        onSubmit({
+          name: itemName,
+          ...itemPhoto,
+          foundLocation: found,
+          correctLocation,
+        })
+      }
+      saveError={saveError}
+      retryOnly={retryOnly}
+      onClose={onBackFromSelection}
+      onSignInAgain={onSignInAgain}
     />
   );
 }
