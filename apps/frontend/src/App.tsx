@@ -1,8 +1,11 @@
 import { ItemList, type ItemListProps } from "./components/items/ItemList.tsx";
-import { Flex, PlusIcon, Text } from "@yamada-ui/react";
+import { Flex, PlusIcon, Text, HStack } from "@yamada-ui/react";
+import { useState } from "react";
 import type { LostItemRegistrationDraft } from "./components/areas/AreaCaptureFlow.tsx";
 import { LostItemRegistrationModal } from "./components/areas/LostItemRegistrationModal.tsx";
+import { LoginModal } from "./components/login/LoginModal.tsx";
 import { PrimaryActionButton } from "./components/ui/PrimaryActionButton.tsx";
+import { getAreas } from "./query/areas.ts";
 
 type AppProps = ItemListProps & {
   onRegistrationDraft?: (draft: LostItemRegistrationDraft) => void;
@@ -10,9 +13,19 @@ type AppProps = ItemListProps & {
 
 export function App({ onRegistrationDraft, loadItems }: AppProps) {
   async function startRegistration() {
-    const draft = await LostItemRegistrationModal.call();
+    let areas;
+    try {
+      areas = await getAreas();
+    } catch (error) {
+      console.error("Error occurred while fetching areas:", error);
+      return;
+    }
+    const draft = await LostItemRegistrationModal.call({ areas });
     if (draft) onRegistrationDraft?.(draft);
   }
+
+  // TODO: ログイン状態の確認APIができたら初期値を取得する。
+  const [loggedIn, setLoggedIn] = useState(false);
 
   return (
     <>
@@ -24,9 +37,16 @@ export function App({ onRegistrationDraft, loadItems }: AppProps) {
         pt="7"
         pb="calc(2rem + env(safe-area-inset-bottom))"
       >
-        <Text as="h1" textStyle="pageTitle">
-          なくしもの
-        </Text>
+        <HStack alignItems="center" justifyContent="space-between" mb="6">
+          <Text as="h1" textStyle="pageTitle">
+            なくしもの
+          </Text>
+          {!loggedIn && (
+            <PrimaryActionButton w="auto" onClick={() => void LoginModal.call()}>
+              ログイン
+            </PrimaryActionButton>
+          )}
+        </HStack>
         <ItemList loadItems={loadItems} />
         <PrimaryActionButton
           mt="auto"
@@ -37,7 +57,8 @@ export function App({ onRegistrationDraft, loadItems }: AppProps) {
         </PrimaryActionButton>
       </Flex>
 
-      <LostItemRegistrationModal areas={[]} />
+      <LostItemRegistrationModal />
+      <LoginModal onAuthenticated={() => setLoggedIn(true)} />
     </>
   );
 }
