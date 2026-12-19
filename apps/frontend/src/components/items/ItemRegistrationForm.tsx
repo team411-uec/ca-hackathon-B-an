@@ -157,12 +157,8 @@ export function ItemRegistrationForm({
       </Flex>
 
       <Box pt="5">
-        <PrimaryActionButton
-          type="submit"
-          endIcon={<ChevronRightIcon boxSize="5" aria-hidden="true" />}
-          disabled={!canContinue}
-        >
-          あるべき場所を設定
+        <PrimaryActionButton type="submit" disabled={!canContinue}>
+          なくしものを登録
         </PrimaryActionButton>
       </Box>
     </Box>
