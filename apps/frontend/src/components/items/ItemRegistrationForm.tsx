@@ -1,7 +1,6 @@
 import {
   ArrowLeftIcon,
   Box,
-  Button,
   CameraIcon,
   ChevronRightIcon,
   Field,
@@ -48,15 +47,16 @@ export function ItemRegistrationForm({
   return (
     <Box
       as="form"
-      display="flex"
-      flexDirection="column"
+      display="grid"
+      gridTemplateColumns="minmax(0, 1fr)"
+      gridTemplateRows="auto minmax(6rem, 1fr) repeat(4, auto)"
       minH="100dvh"
       px="pageGutter"
-      pt="5"
-      pb="calc(2rem + env(safe-area-inset-bottom))"
+      pt="4"
+      pb="max(1rem, env(safe-area-inset-bottom))"
       onSubmit={submit}
     >
-      <Flex as="header" align="center" gap="2" mb="5">
+      <Flex as="header" align="center" gap="2" mb="4">
         <IconButton
           type="button"
           aria-label="位置指定に戻る"
@@ -71,14 +71,14 @@ export function ItemRegistrationForm({
           新規登録
         </Text>
       </Flex>
-      <Box position="relative" alignSelf="center" maxW="full">
+      <Box position="relative">
         <Image
           src={imageUrl}
           alt="撮影したものの写真"
-          display="block"
-          w="auto"
-          maxW="full"
-          maxH="34dvh"
+          position="absolute"
+          inset="0"
+          boxSize="full"
+          objectFit="contain"
           rounded="xl"
         />
         <IconButton
@@ -96,7 +96,7 @@ export function ItemRegistrationForm({
         />
       </Box>
 
-      <Field.Root mt="5" label="名前" required requiredIndicator={false}>
+      <Field.Root mt="4" label="名前" required requiredIndicator={false}>
         <Input
           h="14"
           rounded="lg"
@@ -110,42 +110,49 @@ export function ItemRegistrationForm({
         />
       </Field.Root>
 
-      <Button
+      <Text mt="4" mb="2" fontWeight="medium" color="app.heading">
+        見つけた場所
+      </Text>
+      <Flex
+        as="button"
         type="button"
         aria-label={`見つけた場所を変更: ${location.name}`}
-        variant="ghost"
-        mt="5"
-        h="auto"
-        flexShrink="0"
+        align="center"
+        gap="3"
         w="full"
-        justifyContent="flex-start"
-        gap="4"
         p="2"
+        pr="4"
         rounded="xl"
         bg="app.card"
-        color="app.heading"
+        boxShadow="sm"
+        cursor="pointer"
+        _focusVisible={{ outline: "2px solid", outlineColor: "app.primary", outlineOffset: "2px" }}
         onClick={onEditLocation}
       >
         <Image
           src={location.imageUrl}
           alt=""
-          boxSize="16"
-          flexShrink="0"
+          boxSize="10"
+          rounded="full"
           objectFit="cover"
-          rounded="lg"
+          flexShrink="0"
         />
-        <Box as="span" flex="1" minW="0" textAlign="start" whiteSpace="normal">
-          <Text as="span" display="block" fontSize="sm" color="app.body">
-            見つけた場所
-          </Text>
-          <Text as="span" display="block" fontSize="lg" overflowWrap="anywhere">
-            {location.name}
-          </Text>
-        </Box>
+        <Text
+          as="span"
+          flex="1"
+          minW="0"
+          textAlign="start"
+          truncated
+          fontWeight="bold"
+          color="app.heading"
+          title={location.name}
+        >
+          {location.name}
+        </Text>
         <ChevronRightIcon flexShrink="0" boxSize="5" color="app.body" aria-hidden="true" />
-      </Button>
+      </Flex>
 
-      <Box mt="auto" pt="8">
+      <Box pt="5">
         <PrimaryActionButton
           type="submit"
           endIcon={<ChevronRightIcon boxSize="5" aria-hidden="true" />}
