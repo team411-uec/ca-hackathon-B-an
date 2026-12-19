@@ -4,6 +4,7 @@ import type { LostItemRegistrationDraft } from "./components/areas/AreaCaptureFl
 import { LostItemRegistrationModal } from "./components/areas/LostItemRegistrationModal.tsx";
 import { LoginModal } from "./components/login/LoginModal.tsx";
 import { PrimaryActionButton } from "./components/ui/PrimaryActionButton.tsx";
+import { getAreas } from "./query/areas.ts";
 
 type AppProps = {
   onRegistrationDraft?: (draft: LostItemRegistrationDraft) => void;
@@ -11,7 +12,14 @@ type AppProps = {
 
 export function App({ onRegistrationDraft }: AppProps) {
   async function startRegistration() {
-    const draft = await LostItemRegistrationModal.call();
+    let areas;
+    try {
+      areas = await getAreas();
+    } catch (error) {
+      console.error("Error occurred while fetching areas:", error);
+      return;
+    }
+    const draft = await LostItemRegistrationModal.call({ areas });
     if (draft) onRegistrationDraft?.(draft);
   }
 
@@ -47,7 +55,7 @@ export function App({ onRegistrationDraft }: AppProps) {
         </PrimaryActionButton>
       </Flex>
 
-      <LostItemRegistrationModal areas={[]} />
+      <LostItemRegistrationModal />
       <LoginModal onAuthenticated={() => setLoggedIn(true)} />
     </>
   );
