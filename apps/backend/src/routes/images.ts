@@ -11,12 +11,21 @@ const imageIdParamValidator = zValidator(
   z.object({ id: z.string().regex(/^[a-f0-9]{64}$/) }),
 );
 
+const getImageQueryValidator = zValidator(
+  "query",
+  z.object({
+    w: z.string().regex(/^\d+$/).pipe(z.coerce.number<string>().int().min(1).max(16383)).optional(),
+    q: z.string().regex(/^\d+$/).pipe(z.coerce.number<string>().int().min(1).max(100)).optional(),
+  }),
+);
+
 export const imagesRoute = new Hono<HonoEnv>()
   // 10MiB制限
   .post("/", bodyLimit({ maxSize: 10 * 1024 * 1024 }), async (c) => {
-    const body = await c.req.arrayBuffer();
+    const stream = c.req.raw.body;
+    if (stream == null) return c.json({ message: "No body" }, 400);
     try {
-      const imageId = await saveImage(c.get("userId"), body);
+      const imageId = await saveImage(c.get("userId"), stream);
       return c.json({ id: imageId, url: `/api/images/${imageId}` }, 201);
     } catch (e) {
       if (e instanceof UnsupportedImageTypeError) {
@@ -26,10 +35,11 @@ export const imagesRoute = new Hono<HonoEnv>()
       }
     }
   })
-  .get("/:id", imageIdParamValidator, async (c) => {
+  .get("/:id", imageIdParamValidator, getImageQueryValidator, async (c) => {
     const { id } = c.req.valid("param");
-    const image = await getImage(c.get("userId"), id);
+    const { w, q } = c.req.valid("query");
+    const image = await getImage(c.get("userId"), id, w, q);
     if (image == null) throw new HTTPException(404, { message: "Image not found" });
     c.header("Content-Type", image.mime);
-    return c.body(image.data, 200);
+    return c.body(image.stream, 200);
   });

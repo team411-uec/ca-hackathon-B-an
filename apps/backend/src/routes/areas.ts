@@ -5,7 +5,7 @@ import { query, sql } from "../db.js";
 import type { HonoEnv } from "../types.js";
 import { idParamValidator } from "../utils.js";
 import { HTTPException } from "hono/http-exception";
-import { getImage } from "../images.js";
+import { existsImage } from "../images.js";
 
 const areaBodyValidator = zValidator(
   "json",
@@ -54,7 +54,7 @@ export const areasRoute = new Hono<HonoEnv>()
     const { name, imageId } = c.req.valid("json");
     const userId = c.get("userId");
 
-    if ((await getImage(userId, imageId)) === null) {
+    if (!(await existsImage(userId, imageId))) {
       throw new HTTPException(404, { message: "Image not found" });
     }
 
@@ -70,7 +70,7 @@ export const areasRoute = new Hono<HonoEnv>()
     const { name, imageId } = c.req.valid("json");
     const userId = c.get("userId");
 
-    if ((await getImage(userId, imageId)) === null) {
+    if (!(await existsImage(userId, imageId))) {
       throw new HTTPException(404, { message: "Image not found" });
     }
 

@@ -6,6 +6,7 @@ import { query, sql } from "../db.js";
 import type { HonoEnv } from "../types.js";
 import { existsImage, getImage } from "../images.js";
 import { suggestItemName } from "../ai.js";
+import { buffer } from "node:stream/consumers";
 
 const lostItemBodyValidator = zValidator(
   "json",
@@ -253,11 +254,12 @@ export const lostItemsRoute = new Hono<HonoEnv>()
       return c.json({ name: imageIdMatchedName[0] }, 200);
     }
     const names = results.map((row) => row.name);
-    const image = await getImage(userId, imageId);
+    const image = await getImage(userId, imageId, 512, 30);
     if (image == null) {
       return c.json({ message: "Image not found" }, 404);
     }
-    const suggestName = await suggestItemName(image.data, image.mime, names);
+    const imageData = await buffer(image.stream);
+    const suggestName = await suggestItemName(imageData, image.mime, names);
 
     return c.json({ name: suggestName }, 200);
   });
