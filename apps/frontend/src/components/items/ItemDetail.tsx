@@ -154,7 +154,8 @@ export function ItemDetail({
                 py="3"
               >
                 <AreaSelectCard
-                  name={`あるべき場所　${original.area.name}`}
+                  locationType="あるべき場所"
+                  name={original.area.name}
                   imageUrl={original.area.image.url}
                   pins={[original]}
                   onSelect={() => setActiveArea(original.area)}
@@ -165,7 +166,8 @@ export function ItemDetail({
                   return (
                     <AreaSelectCard
                       key={areaId}
-                      name={`見つけた場所　${area.name}`}
+                      locationType="見つけた場所"
+                      name={area.name}
                       imageUrl={area.image.url}
                       pins={pins}
                       onSelect={() => setActiveArea(area)}

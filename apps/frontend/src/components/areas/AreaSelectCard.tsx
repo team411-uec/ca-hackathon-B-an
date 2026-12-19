@@ -7,11 +7,12 @@ import type { PinPosition } from "./LocationPinPicker.tsx";
 type AreaCardProps = {
   name: string;
   imageUrl: string;
+  locationType?: "あるべき場所" | "見つけた場所";
   pins?: readonly (PinPosition & { id: number; foundCount: number })[];
 };
-export function AreaCard({ name, imageUrl, pins }: AreaCardProps) {
+export function AreaCard({ name, imageUrl, pins, locationType }: AreaCardProps) {
   const [loadedImage, setLoadedImage] = useState<string>();
-
+  const highlighted = locationType === "あるべき場所";
   return (
     <>
       <Box as="span" display="block" position="relative">
@@ -33,8 +34,8 @@ export function AreaCard({ name, imageUrl, pins }: AreaCardProps) {
         display="block"
         px="4"
         py="3"
-        bg="app.card"
-        color="app.heading"
+        bg={highlighted ? "app.tonal" : "app.card"}
+        color={highlighted ? "app.primary" : "app.heading"}
         borderWidth="1px"
         borderTopWidth="0"
         borderColor="app.border"
@@ -43,6 +44,21 @@ export function AreaCard({ name, imageUrl, pins }: AreaCardProps) {
         fontWeight="bold"
         overflowWrap="anywhere"
       >
+        {locationType && (
+          <Box
+            as="span"
+            display="inline-block"
+            borderRadius="full"
+            px="3"
+            py="1"
+            mr="2"
+            fontSize="sm"
+            bg={highlighted ? "app.primary" : "app.border"}
+            color={highlighted ? "app.card" : "app.heading"}
+          >
+            {locationType}
+          </Box>
+        )}
         {name}
       </Text>
     </>
@@ -54,14 +70,17 @@ type AreaSelectCardProps = AreaCardProps & {
   disabled?: boolean;
 };
 
-export function AreaSelectCard({ name, imageUrl, pins, onSelect, disabled }: AreaSelectCardProps) {
+export function AreaSelectCard({ onSelect, disabled, ...card }: AreaSelectCardProps) {
   return (
     <Box
       as="button"
       type="button"
       onClick={onSelect}
       disabled={disabled}
-      aria-label={name}
+      aria-label={card.locationType ? `${card.locationType}　${card.name}` : card.name}
+      outline={card.locationType === "あるべき場所" ? "2px solid" : undefined}
+      outlineColor="app.primary"
+      borderBottomRadius="18px"
       flexShrink="0"
       display="block"
       w="full"
@@ -75,7 +94,7 @@ export function AreaSelectCard({ name, imageUrl, pins, onSelect, disabled }: Are
         outlineOffset: "2px",
       }}
     >
-      <AreaCard name={name} imageUrl={imageUrl} pins={pins} />
+      <AreaCard {...card} />
     </Box>
   );
 }
