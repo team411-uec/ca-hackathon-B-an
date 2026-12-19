@@ -62,6 +62,7 @@ export const NewPin: Story = {
     const screen = within(context.canvasElement.ownerDocument.body);
     const existing = screen.getByRole("button", { name: /リビングのピン1、発見3回/ });
     await context.userEvent.click(existing);
+    await expect(within(existing).getByText("3")).toBeVisible();
     const photo = screen.getByRole("button", { name: /写真にピンを置く/ });
     photo.focus();
     await context.userEvent.keyboard("{ArrowRight}");
@@ -162,6 +163,10 @@ export const UpperEdgePin: Story = {
     const icon = photo.querySelector("svg");
     await expect(icon).toBeVisible();
     await expect(icon).toHaveStyle({ transform: "none" });
+    await expect(icon!.parentElement).toHaveStyle({
+      backgroundColor: "rgba(0, 0, 0, 0)",
+      outlineStyle: "none",
+    });
     await expect(Math.abs(icon!.getBoundingClientRect().bottom - clientY)).toBeLessThan(2);
   },
 };

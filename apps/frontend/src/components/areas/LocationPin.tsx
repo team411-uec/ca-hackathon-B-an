@@ -61,9 +61,7 @@ export function LocationPin({
       justifyContent="center"
       p="0"
       rounded="full"
-      bg={selected ? "app.tonal" : "transparent"}
-      outline={selected ? "2px solid" : undefined}
-      outlineColor="app.primary"
+      bg="transparent"
       cursor={onSelect ? "pointer" : undefined}
       _focusVisible={{ outline: "3px solid", outlineColor: "app.primary", outlineOffset: "2px" }}
     >
