@@ -9,7 +9,7 @@ const meta = {
   title: "Registration/Entry",
   component: App,
   parameters: { layout: "fullscreen" },
-  args: { onRegistrationDraft: fn() },
+  args: { onRegistrationDraft: fn(), loadSession: async () => false },
   decorators: [
     (Story) => (
       <Box w="full" maxW="appScreen" minH="100dvh" mx="auto">
