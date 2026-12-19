@@ -12,7 +12,7 @@ const WEBP_MAX = 16383;
 const WEBP_QUALITY = 80;
 
 function imagePath(userId: number, hash: string) {
-  return `./images/${userId}/${hash}.normalized.webp`;
+  return `./images/${userId}/${hash}.webp`;
 }
 
 function toWebStream(stream: Readable) {
