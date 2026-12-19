@@ -103,7 +103,10 @@ export function ItemDetail({
               item={item}
               service={service}
               reloadItem={reloadItem}
-              onSaved={finishRegistration}
+              onSaved={(updated, kind) => {
+                finishRegistration(updated);
+                if (kind === "existing") onClose();
+              }}
               backLabel={areas ? "エリア選択に戻る" : "アイテム詳細に戻る"}
               onBack={() => setActiveArea(undefined)}
             />

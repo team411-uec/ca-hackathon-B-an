@@ -7,11 +7,11 @@ import type { Item } from "./ItemDetail.tsx";
 type SavedPin = Item["correctLocationDetail"];
 type Choice = { kind: "existing"; pin: SavedPin } | { kind: "new"; pin: PinPosition };
 
-type Options = {
+export type FoundPinOptions = {
   item: Item;
   area: Area;
   service: FoundLocationService;
-  onSaved: (item: Item) => void;
+  onSaved: (item: Item, kind: Choice["kind"]) => void;
   reloadItem: () => Promise<Item | undefined>;
 };
 
@@ -21,7 +21,7 @@ function pinsInArea(item: Item, area: Area) {
   );
 }
 
-export function useFoundPin({ item, area, service, onSaved, reloadItem }: Options) {
+export function useFoundPin({ item, area, service, onSaved, reloadItem }: FoundPinOptions) {
   const [choice, setChoice] = useState<Choice>();
   const [saving, setSaving] = useState(false);
   const [unconfirmed, setUnconfirmed] = useState(false);
@@ -61,7 +61,7 @@ export function useFoundPin({ item, area, service, onSaved, reloadItem }: Option
       if (!unconfirmed) {
         try {
           const updated = await save(choice);
-          onSaved(updated);
+          onSaved(updated, choice.kind);
           return;
         } catch (error) {
           if (error instanceof ApiError && error.status < 500) {
@@ -82,7 +82,7 @@ export function useFoundPin({ item, area, service, onSaved, reloadItem }: Option
             pin.y === choice.pin.y,
       );
       if (recorded) {
-        onSaved(latest);
+        onSaved(latest, choice.kind);
       } else {
         setUnconfirmed(false);
         setError("登録を確認できませんでした。もう一度お試しください。");

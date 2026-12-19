@@ -1,17 +1,10 @@
 import { Box, CheckIcon, Flex, Text } from "@yamada-ui/react";
-import type { Area, FoundLocationService } from "../../foundLocations.ts";
 import { LocationPinPicker } from "../areas/LocationPinPicker.tsx";
 import { PrimaryActionButton } from "../ui/PrimaryActionButton.tsx";
 import { ScreenHeader } from "../ui/ScreenHeader.tsx";
-import type { Item } from "./ItemDetail.tsx";
-import { useFoundPin } from "./useFoundPin.ts";
+import { type FoundPinOptions, useFoundPin } from "./useFoundPin.ts";
 
-type FoundPinStepProps = {
-  area: Area;
-  item: Item;
-  service: FoundLocationService;
-  reloadItem: () => Promise<Item | undefined>;
-  onSaved: (updated: Item) => void;
+type FoundPinStepProps = FoundPinOptions & {
   onBack: () => void;
   backLabel: string;
 };
