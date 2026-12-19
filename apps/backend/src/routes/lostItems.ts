@@ -16,10 +16,7 @@ const lostItemBodyValidator = zValidator(
   }),
 );
 
-const imageIdParamValidator = zValidator(
-  "param",
-  z.object({ imageId: z.string().trim().min(1) }),
-);
+const imageIdParamValidator = zValidator("param", z.object({ imageId: z.string().trim().min(1) }));
 
 const foundLocationBodyValidator = zValidator(
   "json",
@@ -109,23 +106,7 @@ export const lostItemsRoute = new Hono<HonoEnv>()
       fai: string | null;
     }[];
     const formatted = raw.map(
-      ({
-        id,
-        name,
-        image_id,
-        clid,
-        cpx,
-        cpy,
-        flid,
-        fpx,
-        fpy,
-        caid,
-        can,
-        cai,
-        faid,
-        fan,
-        fai,
-      }) => ({
+      ({ id, name, image_id, clid, cpx, cpy, flid, fpx, fpy, caid, can, cai, faid, fan, fai }) => ({
         id,
         name,
         image: getImageRef(image_id),
@@ -161,9 +142,7 @@ export const lostItemsRoute = new Hono<HonoEnv>()
         if (found.id === item.correctLocationDetail.id) {
           item.correctLocationDetail.foundCount++;
         } else {
-          const existing = item.foundLocationDetails.find(
-            (pin) => pin.id === found.id,
-          );
+          const existing = item.foundLocationDetails.find((pin) => pin.id === found.id);
           if (existing) existing.foundCount++;
           else item.foundLocationDetails.push(found);
         }
@@ -203,83 +182,70 @@ export const lostItemsRoute = new Hono<HonoEnv>()
 		RETURNING id
 		`);
     if (result.length === 0) {
-      return c.json(
-        { error: "Lost Item not found Or Bad correctLocationDetailId" },
-        404,
-      );
+      return c.json({ error: "Lost Item not found Or Bad correctLocationDetailId" }, 404);
     }
     return c.json({}, 200);
   })
-  .post(
-    "/:id/found-locations",
-    idParamValidator,
-    foundLocationBodyValidator,
-    async (c) => {
-      const { id } = c.req.valid("param");
-      const body = c.req.valid("json");
-      const userId = c.get("userId");
-      try {
-        query(sql`BEGIN`);
-        let locationDetailId: number;
-        if ("locationDetailId" in body) {
-          locationDetailId = body.locationDetailId;
-          const matches = query(sql`
+  .post("/:id/found-locations", idParamValidator, foundLocationBodyValidator, async (c) => {
+    const { id } = c.req.valid("param");
+    const body = c.req.valid("json");
+    const userId = c.get("userId");
+    try {
+      query(sql`BEGIN`);
+      let locationDetailId: number;
+      if ("locationDetailId" in body) {
+        locationDetailId = body.locationDetailId;
+        const matches = query(sql`
             SELECT 1 FROM lost_items
             WHERE id =${id} AND user_id = ${userId}
             AND(correct_location_detail_id = ${locationDetailId} 
             OR EXISTS ( SELECT 1 FROM json_each(found_location_detail_ids) WHERE value = ${locationDetailId}))
             `);
 
-          if (matches.length === 0) {
-            query(sql`ROLLBACK`);
-            return c.json(
-              { error: "Location is not registered for this item" },
-              400,
-            );
-          }
-        } else {
-          const { x, y, areaId } = body;
+        if (matches.length === 0) {
+          query(sql`ROLLBACK`);
+          return c.json({ error: "Location is not registered for this item" }, 400);
+        }
+      } else {
+        const { x, y, areaId } = body;
 
-          const [result] = query(sql`
+        const [result] = query(sql`
 		INSERT INTO location_details (position_x, position_y, area_id, user_id)
 		SELECT ${x}, ${y}, ${areaId}, ${userId}
 		WHERE EXISTS (SELECT 1 FROM areas WHERE id = ${areaId} AND user_id = ${userId})
 		RETURNING id
 		`);
-          if (result == null) {
-            query(sql`ROLLBACK`);
-            return c.json({ error: "Bad Area" }, 400);
-          }
-          locationDetailId = result.id as number;
+        if (result == null) {
+          query(sql`ROLLBACK`);
+          return c.json({ error: "Bad Area" }, 400);
         }
-        const insertResult = query(sql`
+        locationDetailId = result.id as number;
+      }
+      const insertResult = query(sql`
 		UPDATE lost_items
 		SET found_location_detail_ids = json_set(found_location_detail_ids, '$[#]',${locationDetailId})
 		WHERE id = ${id} AND user_id = ${userId}
 		RETURNING id
 		`);
-        if (insertResult.length === 0) {
-          query(sql`ROLLBACK`);
-          return c.json({ error: "Lost Item not found" }, 404);
-        }
-        query(sql`COMMIT`);
-        return c.json({ locationDetailId }, 200);
-      } catch (error) {
+      if (insertResult.length === 0) {
         query(sql`ROLLBACK`);
-        throw error;
+        return c.json({ error: "Lost Item not found" }, 404);
       }
-    },
-  )
+      query(sql`COMMIT`);
+      return c.json({ locationDetailId }, 200);
+    } catch (error) {
+      query(sql`ROLLBACK`);
+      throw error;
+    }
+  })
   .get("/suggest-name/:imageId", imageIdParamValidator, async (c) => {
     const userId = c.get("userId");
     const { imageId } = c.req.valid("param");
     const results = query(sql`
-		SELECT name, image_id FROM lost_items WHERE user_id = ${userId}`).map(
-      (row) => ({
-        name: row.name as string,
-        image_id: row.image_id as string,
-      }),
-    );
+		SELECT name, image_id FROM lost_items WHERE user_id = ${userId}`).map((row) => ({
+      name: row.name as string,
+      image_id: row.image_id as string,
+    }));
     const imageIdMatchedName = results
       .filter((row) => row.image_id === imageId)
       .map((row) => row.name);
