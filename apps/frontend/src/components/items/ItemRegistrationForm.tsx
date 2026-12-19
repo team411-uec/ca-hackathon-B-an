@@ -2,7 +2,6 @@ import {
   ArrowLeftIcon,
   Box,
   CameraIcon,
-  ChevronRightIcon,
   Field,
   Flex,
   IconButton,
@@ -17,11 +16,9 @@ type ItemRegistrationFormProps = {
   imageUrl: string;
   name: string;
   suggesting?: boolean;
-  location: { name: string; imageUrl: string };
   onNameChange: (name: string) => void;
   onBack: () => void;
   onRetake: () => void;
-  onEditLocation: () => void;
   onNext: (name: string) => void;
 };
 
@@ -31,11 +28,9 @@ export function ItemRegistrationForm({
   imageUrl,
   name,
   suggesting = false,
-  location,
   onNameChange,
   onBack,
   onRetake,
-  onEditLocation,
   onNext,
 }: ItemRegistrationFormProps) {
   const trimmedName = name.trim();
@@ -51,7 +46,7 @@ export function ItemRegistrationForm({
       as="form"
       display="grid"
       gridTemplateColumns="minmax(0, 1fr)"
-      gridTemplateRows="auto minmax(6rem, 1fr) repeat(4, auto)"
+      gridTemplateRows="auto minmax(6rem, 1fr) auto auto"
       minH="100dvh"
       px="pageGutter"
       pt="4"
@@ -61,7 +56,7 @@ export function ItemRegistrationForm({
       <Flex as="header" align="center" gap="2" mb="4">
         <IconButton
           type="button"
-          aria-label="位置指定に戻る"
+          aria-label="アイテム一覧に戻る"
           icon={<ArrowLeftIcon aria-hidden="true" />}
           variant="ghost"
           boxSize="10"
@@ -114,51 +109,9 @@ export function ItemRegistrationForm({
         />
       </Field.Root>
 
-      <Text mt="4" mb="2" fontWeight="medium" color="app.heading">
-        見つけた場所
-      </Text>
-      <Flex
-        as="button"
-        type="button"
-        aria-label={`見つけた場所を変更: ${location.name}`}
-        align="center"
-        gap="3"
-        w="full"
-        p="2"
-        pr="4"
-        rounded="xl"
-        bg="app.card"
-        boxShadow="sm"
-        cursor="pointer"
-        _focusVisible={{ outline: "2px solid", outlineColor: "app.primary", outlineOffset: "2px" }}
-        onClick={onEditLocation}
-      >
-        <Image
-          src={location.imageUrl}
-          alt=""
-          boxSize="10"
-          rounded="full"
-          objectFit="cover"
-          flexShrink="0"
-        />
-        <Text
-          as="span"
-          flex="1"
-          minW="0"
-          textAlign="start"
-          truncated
-          fontWeight="bold"
-          color="app.heading"
-          title={location.name}
-        >
-          {location.name}
-        </Text>
-        <ChevronRightIcon flexShrink="0" boxSize="5" color="app.body" aria-hidden="true" />
-      </Flex>
-
       <Box pt="5">
         <PrimaryActionButton type="submit" disabled={!canContinue}>
-          なくしものを登録
+          見つけた場所を設定
         </PrimaryActionButton>
       </Box>
     </Box>
