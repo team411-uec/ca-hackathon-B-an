@@ -28,7 +28,7 @@ const meta = {
           {...args}
           onNameChange={(name) => {
             args.onNameChange(name);
-            updateArgs({ name });
+            updateArgs({ name, suggesting: false });
           }}
         />
       </Box>
@@ -41,6 +41,8 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const EmptyName: Story = { args: { name: "" } };
+
+export const Suggesting: Story = { args: { name: "", suggesting: true } };
 
 export const Ready: Story = { args: { name: "家の鍵" } };
 

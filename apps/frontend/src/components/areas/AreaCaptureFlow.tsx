@@ -6,6 +6,7 @@ import type {
 } from "../../query/registerLostItem.ts";
 import { CameraCapture } from "../camera/CameraCapture.tsx";
 import { ItemRegistrationForm } from "../items/ItemRegistrationForm.tsx";
+import { useItemPhoto } from "../items/useItemPhoto.ts";
 import type { AreaPicker } from "./AreaPicker.tsx";
 import { LocationStep } from "./LocationStep.tsx";
 import { areaPreview, usePhotoPreview } from "./usePhotoPreview.ts";
@@ -36,8 +37,7 @@ export function AreaCaptureFlow({
 }: AreaCaptureFlowProps) {
   const [step, setStep] = useState<Step>("found");
   const [found, setFound] = useState<RegistrationLocation>();
-  const [itemPhoto, setItemPhoto] = useState<Blob>();
-  const [itemName, setItemName] = useState("");
+  const { itemPhoto, name: itemName, suggesting, capture, editName, confirmName } = useItemPhoto();
   const [itemUrl, previewItem] = usePhotoPreview();
   const [foundUrl, previewFound] = usePhotoPreview();
   const foundPreview = areaPreview(areas, found?.area, foundUrl);
@@ -63,7 +63,7 @@ export function AreaCaptureFlow({
         onClose={() => setStep(itemPhoto ? "item-registration" : "found")}
         onCapture={(photo) => {
           previewItem(photo);
-          setItemPhoto(photo);
+          capture(photo);
           setStep("item-registration");
         }}
       />
@@ -88,7 +88,7 @@ export function AreaCaptureFlow({
           onConfirm={(correctLocation) =>
             onSubmit({
               name: itemName,
-              photo: itemPhoto,
+              ...itemPhoto,
               foundLocation: found,
               correctLocation,
             })
@@ -105,13 +105,14 @@ export function AreaCaptureFlow({
       <ItemRegistrationForm
         imageUrl={itemUrl}
         name={itemName}
+        suggesting={suggesting}
         location={foundPreview}
-        onNameChange={setItemName}
+        onNameChange={editName}
         onBack={() => setStep("found")}
         onRetake={() => setStep("item-camera")}
         onEditLocation={() => setStep("edit-found")}
         onNext={(name) => {
-          setItemName(name);
+          confirmName(name);
           setStep("correct");
         }}
       />

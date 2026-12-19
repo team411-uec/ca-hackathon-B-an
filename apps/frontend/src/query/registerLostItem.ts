@@ -12,6 +12,7 @@ export type RegistrationLocation = { area: RegistrationArea; pin: PinPosition };
 export type LostItemRegistrationDraft = {
   name: string;
   photo: Blob;
+  imageUpload?: Promise<string | undefined>;
   foundLocation: RegistrationLocation;
   correctLocation: RegistrationLocation;
 };
@@ -105,7 +106,9 @@ async function createCorrectLocation(areaId: number, pin: PinPosition): Promise<
 }
 
 async function createItem(attempt: RegistrationAttempt, correctLocationDetailId: number) {
-  attempt.itemImageId ??= await uploadImageId(attempt.draft.photo);
+  // Reuse the upload started for name suggestion, even if it is still in flight.
+  attempt.itemImageId ??=
+    (await attempt.draft.imageUpload) ?? (await uploadImageId(attempt.draft.photo));
   attempt.unconfirmedLocationId = correctLocationDetailId;
   const response = await apiClient["lost-items"].$post({
     json: {
