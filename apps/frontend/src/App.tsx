@@ -1,3 +1,4 @@
+import { ItemList, type ItemListProps } from "./components/items/ItemList.tsx";
 import { Flex, PlusIcon, Text, HStack } from "@yamada-ui/react";
 import { useState } from "react";
 import type { LostItemRegistrationDraft } from "./components/areas/AreaCaptureFlow.tsx";
@@ -6,11 +7,11 @@ import { LoginModal } from "./components/login/LoginModal.tsx";
 import { PrimaryActionButton } from "./components/ui/PrimaryActionButton.tsx";
 import { getAreas } from "./query/areas.ts";
 
-type AppProps = {
+type AppProps = ItemListProps & {
   onRegistrationDraft?: (draft: LostItemRegistrationDraft) => void;
 };
 
-export function App({ onRegistrationDraft }: AppProps) {
+export function App({ onRegistrationDraft, loadItems }: AppProps) {
   async function startRegistration() {
     let areas;
     try {
@@ -31,7 +32,7 @@ export function App({ onRegistrationDraft }: AppProps) {
       <Flex
         as="main"
         direction="column"
-        minH="100dvh"
+        h="100dvh"
         px="pageGutter"
         pt="7"
         pb="calc(2rem + env(safe-area-inset-bottom))"
@@ -46,6 +47,7 @@ export function App({ onRegistrationDraft }: AppProps) {
             </PrimaryActionButton>
           )}
         </HStack>
+        <ItemList loadItems={loadItems} />
         <PrimaryActionButton
           mt="auto"
           startIcon={<PlusIcon boxSize="5" aria-hidden="true" />}
