@@ -1,13 +1,17 @@
 import { Box, Image, Text } from "@yamada-ui/react";
+import { useState } from "react";
 
-import { LocationPin, type PinPosition } from "./LocationPinPicker.tsx";
+import { LocationPin } from "./LocationPin.tsx";
+import type { PinPosition } from "./LocationPinPicker.tsx";
 
 type AreaCardProps = {
   name: string;
   imageUrl: string;
-  pins?: readonly (PinPosition & { id: number })[];
+  pins?: readonly (PinPosition & { id: number; foundCount: number })[];
 };
 export function AreaCard({ name, imageUrl, pins }: AreaCardProps) {
+  const [loadedImage, setLoadedImage] = useState<string>();
+
   return (
     <>
       <Box as="span" display="block" position="relative">
@@ -16,13 +20,13 @@ export function AreaCard({ name, imageUrl, pins }: AreaCardProps) {
           alt=""
           display="block"
           w="full"
-          aspectRatio={pins ? undefined : "2 / 1"}
+          aspectRatio={pins ? "auto 3 / 2" : "2 / 1"}
           h={pins ? "auto" : undefined}
           objectFit="cover"
+          onLoad={pins ? () => setLoadedImage(imageUrl) : undefined}
         />
-        {pins?.map((pin) => (
-          <LocationPin key={pin.id} pin={pin} />
-        ))}
+        {loadedImage === imageUrl &&
+          pins?.map((pin) => <LocationPin key={pin.id} pin={pin} foundCount={pin.foundCount} />)}
       </Box>
       <Text
         as="span"
@@ -45,16 +49,20 @@ export function AreaCard({ name, imageUrl, pins }: AreaCardProps) {
   );
 }
 
-type AreaSelectCardProps = Omit<AreaCardProps, "pins"> & {
+type AreaSelectCardProps = AreaCardProps & {
   onSelect: () => void;
+  disabled?: boolean;
 };
 
-export function AreaSelectCard({ name, imageUrl, onSelect }: AreaSelectCardProps) {
+export function AreaSelectCard({ name, imageUrl, pins, onSelect, disabled }: AreaSelectCardProps) {
   return (
     <Box
       as="button"
       type="button"
       onClick={onSelect}
+      disabled={disabled}
+      aria-label={name}
+      flexShrink="0"
       display="block"
       w="full"
       p="0"
@@ -67,7 +75,7 @@ export function AreaSelectCard({ name, imageUrl, onSelect }: AreaSelectCardProps
         outlineOffset: "2px",
       }}
     >
-      <AreaCard name={name} imageUrl={imageUrl} />
+      <AreaCard name={name} imageUrl={imageUrl} pins={pins} />
     </Box>
   );
 }

@@ -21,6 +21,7 @@ type LocationStepProps = {
   reuse?: { area: RegistrationArea; imageUrl: string };
   item?: { name: string; image: { url: string } };
   onBack?: () => void;
+  onSelectExistingArea?: (areaId: number) => void;
   backLabel?: string;
   editing?: boolean;
   saveError?: string;
@@ -40,6 +41,7 @@ export function LocationStep({
   reuse,
   item,
   onBack,
+  onSelectExistingArea,
   backLabel,
   editing,
   saveError,
@@ -133,7 +135,9 @@ export function LocationStep({
                 : undefined
             }
             onStartCapture={() => setCamera(true)}
-            onSelectArea={(areaId) => choose({ kind: "existing", areaId })}
+            onSelectArea={
+              onSelectExistingArea ?? ((areaId) => choose({ kind: "existing", areaId }))
+            }
           />
         </Box>
       </Box>

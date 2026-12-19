@@ -58,6 +58,7 @@ export const WithItems: Story = {
         image: { url: URL.createObjectURL(photo) },
       }),
       save: async () => Date.now(),
+      recordExisting: async (_, id) => id,
     },
     loadItems: async () =>
       [
@@ -77,6 +78,7 @@ export const WithItems: Story = {
         image: { url: id % 2 ? livingRoom : entryway },
         correctLocationDetail: {
           id: 1,
+          foundCount: 1,
           x: 0.4,
           y: 0.6,
           area: { id: 1, name: "リビング", image: { url: livingRoom } },
@@ -86,12 +88,14 @@ export const WithItems: Story = {
             ? [
                 {
                   id: 2,
+                  foundCount: 3,
                   x: 0.72,
                   y: 0.48,
                   area: { id: 2, name: "玄関", image: { url: entryway } },
                 },
                 {
                   id: 3,
+                  foundCount: 1,
                   x: 0.7,
                   y: 0.35,
                   area: { id: 1, name: "リビング", image: { url: livingRoom } },
