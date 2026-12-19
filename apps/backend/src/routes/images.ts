@@ -14,6 +14,7 @@ const imageIdParamValidator = zValidator(
 const getImageQueryValidator = zValidator(
   "query",
   z.object({
+    size: z.literal("thumbnail").optional(),
     w: z.string().regex(/^\d+$/).pipe(z.coerce.number<string>().int().min(1).max(16383)).optional(),
     q: z.string().regex(/^\d+$/).pipe(z.coerce.number<string>().int().min(1).max(100)).optional(),
   }),
@@ -37,9 +38,10 @@ export const imagesRoute = new Hono<HonoEnv>()
   })
   .get("/:id", imageIdParamValidator, getImageQueryValidator, async (c) => {
     const { id } = c.req.valid("param");
-    const { w, q } = c.req.valid("query");
-    const image = await getImage(c.get("userId"), id, w, q);
+    const { w, q, size } = c.req.valid("query");
+    const image = await getImage(c.get("userId"), id, size ?? w, q);
     if (image == null) throw new HTTPException(404, { message: "Image not found" });
+    if (size === "thumbnail") c.header("Cache-Control", "private, max-age=86400");
     c.header("Content-Type", image.mime);
     return c.body(image.stream, 200);
   });

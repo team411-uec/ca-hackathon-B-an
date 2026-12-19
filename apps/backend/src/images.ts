@@ -25,12 +25,17 @@ function toWebStream(stream: Readable) {
   }) as ReadableStream<Uint8Array>;
 }
 
-function resizeToWebp(image: ReturnType<typeof sharp>, width?: number, quality?: number) {
+function resizeToWebp(
+  image: ReturnType<typeof sharp>,
+  width?: number | "thumbnail",
+  quality?: number,
+) {
+  const thumbnail = width === "thumbnail";
   return image
     .resize({
-      width: width ?? WEBP_MAX,
-      height: WEBP_MAX,
-      fit: "inside",
+      width: thumbnail ? 96 : (width ?? WEBP_MAX),
+      height: thumbnail ? 96 : WEBP_MAX,
+      fit: thumbnail ? "cover" : "inside",
       withoutEnlargement: true,
     })
     .webp({ quality: quality ?? WEBP_QUALITY });
@@ -39,7 +44,12 @@ function resizeToWebp(image: ReturnType<typeof sharp>, width?: number, quality?:
 /**
  * width、quality のバリデーションはハンドラで行う。
  */
-export async function getImage(userId: number, imageId: string, width?: number, quality?: number) {
+export async function getImage(
+  userId: number,
+  imageId: string,
+  width?: number | "thumbnail",
+  quality?: number,
+) {
   if (!/^[a-f0-9]{64}$/.test(imageId)) throw new Error("Invalid image ID");
 
   try {

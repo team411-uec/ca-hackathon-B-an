@@ -50,7 +50,7 @@ export function AreaCaptureFlow({
         areas={areas}
         title="見つけた場所"
         action="見つけた場所を登録"
-        item={item}
+        item={{ name: item.name, image: { url: `${item.image.url}?size=thumbnail` } }}
         onSelectExistingArea={onSelectExistingArea}
         onBack={onBackFromSelection}
         backLabel="アイテム詳細に戻る"
