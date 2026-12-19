@@ -6,6 +6,7 @@ export type PinPosition = { x: number; y: number };
 type LocationPinPickerProps = {
   imageUrl: string;
   pin: PinPosition | null;
+  readOnly?: boolean;
   photoOverlay?: ReactNode;
   onPinChange: (position: PinPosition) => void;
   onClearPin?: () => void;
@@ -43,6 +44,7 @@ export function LocationPinPicker({
   imageUrl,
   pin,
   photoOverlay,
+  readOnly = false,
   onPinChange,
   onClearPin,
 }: LocationPinPickerProps) {
@@ -70,7 +72,7 @@ export function LocationPinPicker({
 
   return (
     <Box>
-      <Box position="relative">
+      <Box position="relative" inert={readOnly}>
         <Box
           as="button"
           type="button"
@@ -106,7 +108,7 @@ export function LocationPinPicker({
           </Box>
         )}
       </Box>
-      {pin && onClearPin ? (
+      {readOnly ? null : pin && onClearPin ? (
         <Button
           type="button"
           display="flex"

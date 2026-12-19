@@ -3,13 +3,6 @@ import type { AppType } from "../../backend/src/app";
 
 export const apiClient = hc<AppType>("/api");
 
-export type RegistrationProgress = {
-  areaImageId?: string;
-  areaId?: number;
-  locationDetailId?: number;
-  itemImageId?: string;
-};
-
 export class ApiError extends Error {
   readonly status: number;
 

@@ -33,3 +33,17 @@ export const WithAreas: Story = {
 export const Empty: Story = {
   args: { areas: [] },
 };
+
+export const CapturedAreaOnly: Story = {
+  args: {
+    areas: [],
+    capturedArea: { name: "リビング", imageUrl: livingRoomPhoto, onSelect: fn() },
+  },
+};
+
+export const CapturedAndSavedAreas: Story = {
+  args: {
+    areas: [{ id: 1, name: "玄関", image: { url: entrywayPhoto } }],
+    capturedArea: { name: "リビング", imageUrl: livingRoomPhoto, onSelect: fn() },
+  },
+};

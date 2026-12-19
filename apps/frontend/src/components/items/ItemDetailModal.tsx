@@ -1,6 +1,7 @@
 import { useState, useRef } from "react";
 import { foundLocations, type Area, type FoundLocationService } from "../../foundLocations.ts";
-import { AreaCaptureFlow, type LostItemRegistrationDraft } from "../areas/AreaCaptureFlow.tsx";
+import { AreaCaptureFlow } from "../areas/AreaCaptureFlow.tsx";
+import type { RegistrationLocation } from "../../query/registerLostItem.ts";
 import { Box, Flex, Image, MapPinIcon, Modal, Text } from "@yamada-ui/react";
 import { createCallable } from "react-call";
 import { ScreenHeader } from "../ui/ScreenHeader.tsx";
@@ -43,7 +44,7 @@ export const ItemDetailModal = createCallable<
     }
   }
 
-  async function saveLocation({ area: selection, pin }: LostItemRegistrationDraft["location"]) {
+  async function saveLocation({ area: selection, pin }: RegistrationLocation) {
     let area: Area | undefined;
     if (selection.kind === "existing") {
       area = areas?.find((a) => a.id === selection.areaId);
