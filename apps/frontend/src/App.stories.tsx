@@ -2,7 +2,7 @@ import entryway from "./stories/fixtures/entryway.jpg";
 import livingRoom from "./stories/fixtures/living-room.jpg";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { Box } from "@yamada-ui/react";
-import { fn } from "storybook/test";
+import { expect, fn } from "storybook/test";
 import { App } from "./App.tsx";
 import { ApiError } from "./client.ts";
 import type { Item } from "./components/items/ItemDetailModal.tsx";
@@ -12,8 +12,7 @@ const meta = {
   component: App,
   parameters: { layout: "fullscreen" },
   args: {
-    loadSession: async () => false,
-    loadItems: async (): Promise<Item[]> => [],
+    loadItems: async (): Promise<Item[] | null> => [],
     loadAreas: async () => [],
     saveItem: async () => ({ id: 1 }),
     onRegistered: fn(),
@@ -31,7 +30,20 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
-export const Default: Story = {};
+export const Default: Story = {
+  args: { loadItems: async () => null },
+  play: async ({ canvas }) => {
+    await canvas.findByRole("button", { name: "ログイン" });
+  },
+};
+
+export const AuthenticatedEmpty: Story = {
+  play: async ({ canvas }) => {
+    await canvas.findByText("登録されたアイテムはありません");
+    await expect(canvas.queryByRole("button", { name: "ログイン" })).not.toBeInTheDocument();
+    await expect(canvas.queryByRole("button", { name: "再試行" })).not.toBeInTheDocument();
+  },
+};
 
 export const WithItems: Story = {
   args: {

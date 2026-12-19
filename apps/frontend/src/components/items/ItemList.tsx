@@ -4,7 +4,7 @@ import { apiClient, assertApiSuccess } from "../../client.ts";
 import { ItemDetailModal, type Item } from "./ItemDetailModal.tsx";
 
 async function fetchItems(signal: AbortSignal) {
-  const response = await apiClient["lost-items"].$get({}, { init: { signal } });
+  const response = await apiClient["lost-items"].$get({}, { init: { signal, cache: "no-store" } });
   const status: number = response.status;
   if (status === 401) return null;
   assertApiSuccess(response, "アイテムを読み込めませんでした。");
@@ -15,7 +15,10 @@ export type ItemListProps = {
   loadItems?: (signal: AbortSignal) => Promise<Item[] | null>;
 };
 
-export function ItemList({ loadItems = fetchItems }: ItemListProps) {
+export function ItemList({
+  loadItems = fetchItems,
+  onLoginRequiredChange,
+}: ItemListProps & { onLoginRequiredChange?: (required: boolean) => void }) {
   const [items, setItems] = useState<Item[]>([]);
   const [message, setMessage] = useState("読み込み中…");
 
@@ -25,6 +28,7 @@ export function ItemList({ loadItems = fetchItems }: ItemListProps) {
     void loadItems(signal).then(
       (result) => {
         if (signal.aborted) return;
+        onLoginRequiredChange?.(result === null);
         setItems(result ?? []);
         setMessage(
           result === null
@@ -37,7 +41,7 @@ export function ItemList({ loadItems = fetchItems }: ItemListProps) {
       },
     );
     return () => controller.abort();
-  }, [loadItems]);
+  }, [loadItems, onLoginRequiredChange]);
 
   return (
     <Grid
