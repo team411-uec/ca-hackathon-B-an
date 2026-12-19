@@ -1,11 +1,7 @@
-import { apiClient } from "../client.ts";
+import { apiClient, assertApiSuccess } from "../client.ts";
 
 export async function getAreas() {
-  const res = await apiClient.areas.$get();
-
-  if (res.status !== 200) {
-    throw new Error(`Failed to fetch areas: ${res.status}`);
-  }
-
-  return res.json();
+  const response = await apiClient.areas.$get();
+  assertApiSuccess(response, "エリアを読み込めませんでした。");
+  return response.json();
 }

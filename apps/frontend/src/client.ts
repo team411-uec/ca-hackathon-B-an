@@ -1,11 +1,31 @@
-import { hc, type InferResponseType } from "hono/client";
+import { hc } from "hono/client";
 import type { AppType } from "../../backend/src/app";
 
 export const apiClient = hc<AppType>("/api");
 
-export type Areas = InferResponseType<typeof apiClient.areas.$get, 200>;
-export type Area = Areas[number];
+export type RegistrationProgress = {
+  areaImageId?: string;
+  areaId?: number;
+  locationDetailId?: number;
+  itemImageId?: string;
+};
 
-export function uploadImage(image: Blob) {
-  return apiClient.images.$post({}, { init: { body: image } });
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+type ApiResponse = Pick<Response, "ok" | "status">;
+
+export function assertApiSuccess(
+  response: ApiResponse,
+  message: string,
+): asserts response is ApiResponse & { ok: true } {
+  if (response.ok) return;
+  const { status } = response;
+  throw new ApiError(status, status === 401 ? "ログインが必要です。" : message);
 }

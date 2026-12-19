@@ -1,34 +1,76 @@
-import type { FoundLocationService } from "./foundLocations.ts";
+import { Flex, HStack, PlusIcon, Text } from "@yamada-ui/react";
+import { useRef, useState } from "react";
+import { ApiError } from "./client.ts";
+import { LostItemRegistrationModal } from "./components/areas/LostItemRegistrationModal.tsx";
 import { ItemDetailModal } from "./components/items/ItemDetailModal.tsx";
 import { ItemList, type ItemListProps } from "./components/items/ItemList.tsx";
-import { Flex, PlusIcon, Text, HStack } from "@yamada-ui/react";
-import { useState } from "react";
-import type { LostItemRegistrationDraft } from "./components/areas/AreaCaptureFlow.tsx";
-import { LostItemRegistrationModal } from "./components/areas/LostItemRegistrationModal.tsx";
 import { LoginModal } from "./components/login/LoginModal.tsx";
 import { PrimaryActionButton } from "./components/ui/PrimaryActionButton.tsx";
+import type { FoundLocationService } from "./foundLocations.ts";
 import { getAreas } from "./query/areas.ts";
+import type { RegisteredItem, registerLostItem } from "./query/registerLostItem.ts";
 
 type AppProps = ItemListProps & {
   locationService?: FoundLocationService;
-  onRegistrationDraft?: (draft: LostItemRegistrationDraft) => void;
+  loadAreas?: typeof getAreas;
+  saveItem?: typeof registerLostItem;
+  onRegistered?: (item: RegisteredItem) => void;
 };
 
-export function App({ onRegistrationDraft, loadItems, locationService }: AppProps) {
-  async function startRegistration() {
-    let areas;
-    try {
-      areas = await getAreas();
-    } catch (error) {
-      console.error("Error occurred while fetching areas:", error);
-      return;
-    }
-    const draft = await LostItemRegistrationModal.call({ areas });
-    if (draft) onRegistrationDraft?.(draft);
-  }
-
+export function App({
+  loadItems,
+  locationService,
+  loadAreas = getAreas,
+  saveItem,
+  onRegistered,
+}: AppProps) {
   // TODO: ログイン状態の確認APIができたら初期値を取得する。
   const [loggedIn, setLoggedIn] = useState(false);
+  const [listVersion, setListVersion] = useState(0);
+  const [loadingAreas, setLoadingAreas] = useState(false);
+  const [feedback, setFeedback] = useState<{ role: "alert" | "status"; text: string }>();
+  const registrationActive = useRef(false);
+
+  async function startRegistration() {
+    if (registrationActive.current) return;
+    registrationActive.current = true;
+    setFeedback(undefined);
+    setLoadingAreas(true);
+
+    try {
+      let areas;
+      try {
+        areas = await loadAreas();
+        setLoggedIn(true);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 401) {
+          setLoggedIn(false);
+          setFeedback({ role: "alert", text: "ログインしてから新規登録してください。" });
+        } else {
+          setFeedback({
+            role: "alert",
+            text: "エリアを読み込めませんでした。もう一度「新規登録」を押してください。",
+          });
+        }
+        return;
+      } finally {
+        setLoadingAreas(false);
+      }
+
+      const result = await LostItemRegistrationModal.call({ areas });
+      if (!result) return;
+      if (result === "sign-in-required") {
+        await LoginModal.call();
+        return;
+      }
+
+      setFeedback({ role: "status", text: "なくしものを登録しました。" });
+      setListVersion((version) => version + 1);
+      onRegistered?.(result);
+    } finally {
+      registrationActive.current = false;
+    }
+  }
 
   return (
     <>
@@ -45,15 +87,26 @@ export function App({ onRegistrationDraft, loadItems, locationService }: AppProp
             なくしもの
           </Text>
           {!loggedIn && (
-            <PrimaryActionButton w="auto" onClick={() => void LoginModal.call()}>
+            <PrimaryActionButton
+              w="auto"
+              disabled={loadingAreas}
+              onClick={() => void LoginModal.call()}
+            >
               ログイン
             </PrimaryActionButton>
           )}
         </HStack>
-        <ItemList loadItems={loadItems} />
+        {feedback && (
+          <Text role={feedback.role} color={feedback.role === "alert" ? "red.700" : "app.body"}>
+            {feedback.text}
+          </Text>
+        )}
+        <ItemList key={listVersion} loadItems={loadItems} />
         <PrimaryActionButton
           mt="auto"
           startIcon={<PlusIcon boxSize="5" aria-hidden="true" />}
+          loading={loadingAreas}
+          disabled={loadingAreas}
           onClick={() => void startRegistration()}
         >
           新規登録
@@ -61,8 +114,17 @@ export function App({ onRegistrationDraft, loadItems, locationService }: AppProp
       </Flex>
 
       <ItemDetailModal service={locationService} />
-      <LostItemRegistrationModal />
-      <LoginModal onAuthenticated={() => setLoggedIn(true)} />
+      <LostItemRegistrationModal
+        save={saveItem}
+        onAuthenticationRequired={() => setLoggedIn(false)}
+      />
+      <LoginModal
+        onAuthenticated={() => {
+          setLoggedIn(true);
+          setListVersion((version) => version + 1);
+          setFeedback(undefined);
+        }}
+      />
     </>
   );
 }

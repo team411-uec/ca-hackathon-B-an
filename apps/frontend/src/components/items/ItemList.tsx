@@ -1,13 +1,13 @@
 import { Box, Grid, Image, Text } from "@yamada-ui/react";
 import { useEffect, useState } from "react";
-import { apiClient } from "../../client.ts";
+import { apiClient, assertApiSuccess } from "../../client.ts";
 import { ItemDetailModal, type Item } from "./ItemDetailModal.tsx";
 
 async function fetchItems(signal: AbortSignal) {
   const response = await apiClient["lost-items"].$get({}, { init: { signal } });
   const status: number = response.status;
   if (status === 401) return null;
-  if (!response.ok) throw new Error("Failed to load items");
+  assertApiSuccess(response, "アイテムを読み込めませんでした。");
   return response.json();
 }
 
