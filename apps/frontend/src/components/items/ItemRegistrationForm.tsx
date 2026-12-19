@@ -16,6 +16,7 @@ import { PrimaryActionButton } from "../ui/PrimaryActionButton.tsx";
 type ItemRegistrationFormProps = {
   imageUrl: string;
   name: string;
+  suggesting?: boolean;
   location: { name: string; imageUrl: string };
   onNameChange: (name: string) => void;
   onBack: () => void;
@@ -29,6 +30,7 @@ const maxNameLength = 100;
 export function ItemRegistrationForm({
   imageUrl,
   name,
+  suggesting = false,
   location,
   onNameChange,
   onBack,
@@ -103,7 +105,9 @@ export function ItemRegistrationForm({
           bg="app.card"
           color="app.heading"
           focusBorderColor="app.primary"
-          placeholder="ものの名前を入力"
+          placeholder={suggesting ? "名前を推測中…" : "ものの名前を入力"}
+          _placeholder={suggesting ? { color: "app.body", opacity: 0.9 } : undefined}
+          aria-busy={suggesting}
           maxLength={maxNameLength}
           value={name}
           onChange={(event) => onNameChange(event.currentTarget.value)}
