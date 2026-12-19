@@ -1,3 +1,5 @@
+import type { FoundLocationService } from "./foundLocations.ts";
+import { ItemDetailModal } from "./components/items/ItemDetailModal.tsx";
 import { ItemList, type ItemListProps } from "./components/items/ItemList.tsx";
 import { Flex, PlusIcon, Text, HStack } from "@yamada-ui/react";
 import { useState } from "react";
@@ -8,10 +10,11 @@ import { PrimaryActionButton } from "./components/ui/PrimaryActionButton.tsx";
 import { getAreas } from "./query/areas.ts";
 
 type AppProps = ItemListProps & {
+  locationService?: FoundLocationService;
   onRegistrationDraft?: (draft: LostItemRegistrationDraft) => void;
 };
 
-export function App({ onRegistrationDraft, loadItems }: AppProps) {
+export function App({ onRegistrationDraft, loadItems, locationService }: AppProps) {
   async function startRegistration() {
     let areas;
     try {
@@ -57,6 +60,7 @@ export function App({ onRegistrationDraft, loadItems }: AppProps) {
         </PrimaryActionButton>
       </Flex>
 
+      <ItemDetailModal service={locationService} />
       <LostItemRegistrationModal />
       <LoginModal onAuthenticated={() => setLoggedIn(true)} />
     </>

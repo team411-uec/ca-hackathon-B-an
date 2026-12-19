@@ -23,6 +23,22 @@ function clampToImage(value: number) {
   return Math.min(1, Math.max(0, value));
 }
 
+export function LocationPin({ pin }: { pin: PinPosition }) {
+  return (
+    <MapPinIcon
+      aria-hidden="true"
+      position="absolute"
+      left={`${pin.x * 100}%`}
+      top={`${pin.y * 100}%`}
+      transform="translate(-50%, -100%)"
+      boxSize="9"
+      color="white"
+      fill="app.pin"
+      pointerEvents="none"
+    />
+  );
+}
+
 export function LocationPinPicker({
   imageUrl,
   pin,
@@ -82,19 +98,7 @@ export function LocationPinPicker({
             rounded="xl"
             draggable={false}
           />
-          {pin && (
-            <MapPinIcon
-              aria-hidden="true"
-              position="absolute"
-              left={`${pin.x * 100}%`}
-              top={`${pin.y * 100}%`}
-              transform="translate(-50%, -100%)"
-              boxSize="9"
-              color="white"
-              fill="app.pin"
-              pointerEvents="none"
-            />
-          )}
+          {pin && <LocationPin pin={pin} />}
         </Box>
         {photoOverlay && (
           <Box position="absolute" top="3" left="3" maxW="calc(100% - 1.5rem)" zIndex="1">

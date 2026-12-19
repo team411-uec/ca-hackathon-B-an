@@ -27,6 +27,18 @@ export const Default: Story = { args: { loadItems: async () => [] } };
 
 export const WithItems: Story = {
   args: {
+    locationService: {
+      listAreas: async () => [
+        { id: 1, name: "リビング", image: { url: livingRoom } },
+        { id: 2, name: "玄関", image: { url: entryway } },
+      ],
+      createArea: async (name, photo) => ({
+        id: Date.now(),
+        name,
+        image: { url: URL.createObjectURL(photo) },
+      }),
+      save: async () => Date.now(),
+    },
     loadItems: async () =>
       [
         "鍵",
@@ -43,6 +55,29 @@ export const WithItems: Story = {
         id,
         name,
         image: { url: id % 2 ? livingRoom : entryway },
+        correctLocationDetail: {
+          id: 1,
+          x: 0.4,
+          y: 0.6,
+          area: { id: 1, name: "リビング", image: { url: livingRoom } },
+        },
+        foundLocationDetails:
+          id === 0
+            ? [
+                {
+                  id: 2,
+                  x: 0.72,
+                  y: 0.48,
+                  area: { id: 2, name: "玄関", image: { url: entryway } },
+                },
+                {
+                  id: 3,
+                  x: 0.7,
+                  y: 0.35,
+                  area: { id: 1, name: "リビング", image: { url: livingRoom } },
+                },
+              ]
+            : [],
       })),
   },
 };
