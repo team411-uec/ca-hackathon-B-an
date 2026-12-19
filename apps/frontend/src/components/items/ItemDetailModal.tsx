@@ -128,8 +128,15 @@ export const ItemDetailModal = createCallable<
                 px="pageGutter"
                 py="3"
               >
-                <Box as="figure" flexShrink="0">
+                <Box
+                  as="figure"
+                  flexShrink="0"
+                  outline="2px solid"
+                  outlineColor="app.primary"
+                  borderBottomRadius="18px"
+                >
                   <AreaCard
+                    highlighted
                     name={`あるべき場所　${original.area.name}`}
                     imageUrl={original.area.image.url}
                     pins={[original]}

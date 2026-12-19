@@ -5,9 +5,10 @@ import { LocationPin, type PinPosition } from "./LocationPinPicker.tsx";
 type AreaCardProps = {
   name: string;
   imageUrl: string;
+  highlighted?: boolean;
   pins?: readonly (PinPosition & { id: number })[];
 };
-export function AreaCard({ name, imageUrl, pins }: AreaCardProps) {
+export function AreaCard({ name, imageUrl, pins, highlighted }: AreaCardProps) {
   return (
     <>
       <Box as="span" display="block" position="relative">
@@ -29,8 +30,8 @@ export function AreaCard({ name, imageUrl, pins }: AreaCardProps) {
         display="block"
         px="4"
         py="3"
-        bg="app.card"
-        color="app.heading"
+        bg={highlighted ? "app.tonal" : "app.card"}
+        color={highlighted ? "app.primary" : "app.heading"}
         borderWidth="1px"
         borderTopWidth="0"
         borderColor="app.border"
@@ -45,7 +46,7 @@ export function AreaCard({ name, imageUrl, pins }: AreaCardProps) {
   );
 }
 
-type AreaSelectCardProps = Omit<AreaCardProps, "pins"> & {
+type AreaSelectCardProps = Pick<AreaCardProps, "name" | "imageUrl"> & {
   onSelect: () => void;
 };
 
